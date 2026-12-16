@@ -1,0 +1,19 @@
+<fragment>
+    <!--
+        aiplz-strip-headers (policy 8, guide page 05): response headers that describe the backend, its region or the
+        shared deployment's remaining capacity are removed before the answer leaves the gateway. Apps see their own
+        limits through the gateway's responses (429 with Retry-After), not the quota every app shares.
+    -->
+    <set-header name="x-ms-region" exists-action="delete" />
+    <set-header name="x-ms-deployment-name" exists-action="delete" />
+    <set-header name="x-ms-rai-invoked" exists-action="delete" />
+    <set-header name="apim-request-id" exists-action="delete" />
+    <set-header name="azureml-model-session" exists-action="delete" />
+    <set-header name="x-request-id" exists-action="delete" />
+    <set-header name="x-ratelimit-limit-requests" exists-action="delete" />
+    <set-header name="x-ratelimit-limit-tokens" exists-action="delete" />
+    <set-header name="x-ratelimit-remaining-requests" exists-action="delete" />
+    <set-header name="x-ratelimit-remaining-tokens" exists-action="delete" />
+    <set-header name="X-Powered-By" exists-action="delete" />
+    <set-header name="X-AspNet-Version" exists-action="delete" />
+</fragment>

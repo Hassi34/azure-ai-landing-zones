@@ -1,0 +1,22 @@
+<fragment>
+    <!--
+        aiplz-validate-token (policy 1, guide page 05): an Entra token from our tenant for the gateway app app-aigw-<env>.
+        Its audience is the app's client ID (v2 tokens) or its App ID URI api://app-aigw-<env> (v1 tokens), ADR-027.
+        The named values are written by aiplz-platform/stacks/gateway (brief 5.6). A failure answers 401 with the
+        uniform body (aiplz-errors, on-error). The token's oid feeds the caller registry; the token itself never reaches
+        the model: the backend's managed identity credentials replace the Authorization header.
+    -->
+    <set-variable name="aiplz-stage" value="authentication" />
+    <validate-azure-ad-token tenant-id="{{aiplz-tenant-id}}" header-name="Authorization" failed-validation-httpcode="401" failed-validation-error-message="A valid Entra token for this gateway is required." output-token-variable-name="aiplz-jwt">
+        <audiences>
+            <audience>{{aiplz-gateway-app-client-id}}</audience>
+            <audience>{{aiplz-gateway-audience}}</audience>
+        </audiences>
+    </validate-azure-ad-token>
+    <set-variable name="caller-oid" value="@(((Jwt)context.Variables["aiplz-jwt"]).Claims.GetValueOrDefault("oid", ""))" />
+    <!-- The gateway key (ADR-053) was checked by APIM before any policy: its header is dropped here and its query form
+         by the API policy, so it is never forwarded. The caller's token is dropped too once its claims are captured,
+         so it can never reach the model even if a backend lacked managed-identity credentials. -->
+    <set-header name="api-key" exists-action="delete" />
+    <set-header name="Authorization" exists-action="delete" />
+</fragment>

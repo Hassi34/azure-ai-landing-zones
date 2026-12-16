@@ -1,0 +1,80 @@
+{
+  "name": "AIC-Require-Tag-Sub-Rg",
+  "type": "Microsoft.Authorization/policyDefinitions",
+  "properties": {
+    "policyType": "Custom",
+    "mode": "All",
+    "displayName": "Require a tag on subscriptions and resource groups",
+    "description": "Denies (or audits) subscriptions and resource groups without the given tag. Resource groups whose names match an excluded pattern are skipped.",
+    "metadata": {
+      "category": "Tags",
+      "source": "zava-platform/platform/governance",
+      "version": "1.0.0"
+    },
+    "parameters": {
+      "tagName": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Tag name"
+        }
+      },
+      "excludedResourceGroupNamePatterns": {
+        "type": "Array",
+        "defaultValue": [],
+        "metadata": {
+          "displayName": "Excluded resource group name patterns",
+          "description": "Resource groups created by Azure services or by DeployIfNotExists policies (no tags), e.g. NetworkWatcherRG, ME_*, MC_*."
+        }
+      },
+      "effect": {
+        "type": "String",
+        "allowedValues": [
+          "Deny",
+          "Audit",
+          "Disabled"
+        ],
+        "defaultValue": "Deny",
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy."
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "anyOf": [
+              {
+                "field": "type",
+                "equals": "Microsoft.Resources/subscriptions"
+              },
+              {
+                "field": "type",
+                "equals": "Microsoft.Resources/subscriptions/resourceGroups"
+              }
+            ]
+          },
+          {
+            "field": "[concat('tags[', parameters('tagName'), ']')]",
+            "exists": "false"
+          },
+          {
+            "count": {
+              "value": "[parameters('excludedResourceGroupNamePatterns')]",
+              "name": "pattern",
+              "where": {
+                "field": "name",
+                "like": "[current('pattern')]"
+              }
+            },
+            "equals": 0
+          }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]"
+      }
+    }
+  }
+}

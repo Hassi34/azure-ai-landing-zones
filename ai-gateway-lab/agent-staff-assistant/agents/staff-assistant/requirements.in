@@ -1,0 +1,18 @@
+# Direct runtime dependencies of the staff assistant image (app + smoke job), pinned exactly.
+# The full lock with hashes is requirements.txt; regenerate it with `make lock` after changing this file.
+# Versions checked on PyPI on 2026-11-29 (research/facts.md §7). The agent-framework meta package is not used:
+# it pulls about 30 sub-packages; core + openai is all this app needs.
+agent-framework-core==1.26.0
+agent-framework-openai==1.18.2
+openai==3.60.0
+azure-identity==1.27.0
+azure-monitor-opentelemetry==1.8.12
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+pyyaml==6.0.4
+httpx==0.29.0
+# The app's own HTTP stack for the gateway key (Key Vault read, api-key transport, aiplz-platform ADR-053): the one
+# openai 3.60 already uses, pinned to the version the lock already holds.
+httpx2==2.16.2

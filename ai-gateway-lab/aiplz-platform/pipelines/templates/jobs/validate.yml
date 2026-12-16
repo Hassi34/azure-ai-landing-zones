@@ -1,0 +1,73 @@
+# Validate job for CI (no Azure access): terraform fmt -check, then for every Terraform root and module matched by
+# `roots`: init -backend=false, validate, tflint and terraform test (when tests/ exists); then checkov with the
+# repository's .checkov.yaml. Tool versions: TERRAFORM_VERSION and pipelines/tool-versions.env.
+parameters:
+  - name: repository
+    type: string # aiplz-platform, aiplz-gateway-config or agent-<name> (checked in steps/checkout.yml)
+  - name: repositoryAlias
+    type: string
+    default: self
+    values: [self, platform, gwcfg]
+  - name: platformAlias
+    type: string
+    values: [self, platform]
+  - name: roots # bash globs relative to the repository root, e.g. [bootstrap, "stacks/*", "modules/*"]
+    type: object
+  - name: gitAuth # roots fetch git:: module sources from aiplz-platform
+    type: boolean
+    default: false
+
+jobs:
+  - job: validate
+    displayName: fmt · validate · tflint · terraform test · checkov
+    timeoutInMinutes: 60
+    variables:
+      - group: vg-aiplz-common
+      - name: TF_PLUGIN_CACHE_DIR
+        value: $(Agent.TempDirectory)/tf-plugin-cache
+      - name: TFLINT_PLUGIN_DIR
+        value: $(Agent.TempDirectory)/tflint-plugins
+    steps:
+      - template: ../steps/checkout.yml
+        parameters:
+          platformAlias: ${{ parameters.platformAlias }}
+          repository: ${{ parameters.repository }}
+          repositoryAlias: ${{ parameters.repositoryAlias }}
+      - template: ../steps/install-terraform.yml
+        parameters:
+          repository: ${{ parameters.repository }}
+          alsoInstall: [tflint, checkov]
+      - ${{ if eq(parameters.gitAuth, true) }}:
+          - template: ../steps/git-auth.yml
+      - bash: terraform fmt -check -recursive -diff
+        displayName: terraform fmt -check
+        workingDirectory: $(Pipeline.Workspace)/s/${{ parameters.repository }}
+      - bash: |
+          set -euo pipefail
+          mkdir -p "$TF_PLUGIN_CACHE_DIR" "$TFLINT_PLUGIN_DIR"
+          tflint --init --config "$PWD/.tflint.hcl"
+          shopt -s nullglob
+          status=0
+          for pattern in ${{ join(' ', parameters.roots) }}; do
+            for dir in $pattern; do
+              compgen -G "$dir/*.tf" >/dev/null || continue
+              echo "##[section]$dir"
+              export TF_DATA_DIR="$AGENT_TEMPDIRECTORY/tfdata/${dir//\//-}"
+              terraform -chdir="$dir" init -backend=false -input=false -no-color >/dev/null
+              terraform -chdir="$dir" validate -no-color || status=1
+              tflint --chdir="$dir" --config "$PWD/.tflint.hcl" --format compact || status=1
+              if [ -d "$dir/tests" ]; then terraform -chdir="$dir" test -no-color || status=1; fi
+            done
+          done
+          exit $status
+        displayName: init · validate · tflint · terraform test
+        workingDirectory: $(Pipeline.Workspace)/s/${{ parameters.repository }}
+      - bash: |
+          set -euo pipefail
+          if [ -f .checkov.yaml ]; then
+            checkov --config-file .checkov.yaml --directory . --quiet --compact
+          else
+            checkov --directory . --framework terraform --quiet --compact
+          fi
+        displayName: checkov
+        workingDirectory: $(Pipeline.Workspace)/s/${{ parameters.repository }}

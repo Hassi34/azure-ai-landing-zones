@@ -1,0 +1,52 @@
+# One gateway stack in one environment: the shared plan + apply stage pair (platform ADR-0116, ADR-0130)
+# with the gateway's three repositories side by side (ai-platform ADR-0182) and the subscription from the
+# variable group.
+parameters:
+  - name: environment # dev | prod
+    type: string
+  - name: stack # folder under gateway/stacks; also the state key and the var file name
+    type: string
+  - name: stage # stack name in stage-name form (letters, digits, _)
+    type: string
+  - name: applyBranch
+    type: string
+  - name: action
+    type: string
+    values: [apply, destroy]
+  - name: allowProtectedDeletes
+    type: boolean
+  - name: sourceRepository # self, or ai-platform-<branch> when the config repository triggered the run
+    type: string
+  - name: configRepository # config-develop | config-main
+    type: string
+  - name: dependsOn
+    type: object
+
+stages:
+  - template: pipelines/templates/stages/terraform-layer.yml@zava-platform
+    parameters:
+      layer: aigw # vg-aigw-<env>, sc-aigw-<env>-plan|apply, environment aigw-<env> (created by vending)
+      environment: ${{ parameters.environment }}
+      stack: ${{ parameters.stage }}
+      sourceRoot: $(Pipeline.Workspace)/s/zava-ai-platform
+      workingDirectory: gateway/stacks/${{ parameters.stack }}
+      varFiles:
+        - $(Pipeline.Workspace)/s/zava-ai-gateway-config/${{ parameters.environment }}/common.tfvars
+        - $(Pipeline.Workspace)/s/zava-ai-gateway-config/${{ parameters.environment }}/${{ parameters.stack }}.tfvars
+      stateKey: ${{ parameters.stack }}.tfstate
+      applyBranch: ${{ parameters.applyBranch }}
+      action: ${{ parameters.action }}
+      allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+      dependsOn: ${{ parameters.dependsOn }}
+      platformRoot: $(Pipeline.Workspace)/s/zava-platform
+      terraformVersionFile: $(Pipeline.Workspace)/s/zava-ai-platform/gateway/.terraform-version
+      checkoutSteps:
+        - checkout: ${{ parameters.sourceRepository }}
+          path: s/zava-ai-platform
+        - checkout: zava-platform
+          path: s/zava-platform
+        - checkout: ${{ parameters.configRepository }}
+          path: s/zava-ai-gateway-config
+      env:
+        # The config repository commits no subscription IDs (gateway-config ADR-0100).
+        TF_VAR_subscription_id: $(ARM_SUBSCRIPTION_ID)

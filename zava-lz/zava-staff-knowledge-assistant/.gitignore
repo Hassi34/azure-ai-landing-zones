@@ -1,0 +1,37 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+tfplan.json
+crash.log
+crash.*.log
+*_override.tf
+*_override.tf.json
+# Local values (examples and environments/<env>/*.tfvars are committed)
+*.auto.tfvars
+*.auto.tfvars.json
+*.backend.hcl
+
+# Python (create virtual environments outside this OneDrive folder)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Release tool outputs (pipeline artifacts, never committed)
+/infra-outputs*.json
+agent-deployment.json
+eval-results/
+rendered/
+.promptflow/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

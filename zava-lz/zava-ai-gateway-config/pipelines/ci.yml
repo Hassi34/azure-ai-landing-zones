@@ -1,0 +1,93 @@
+# Validation of zava-ai-gateway-config (gateway-config ADR-0102). Runs on pushes to develop/main and as
+# PR build validation (branch policies; Azure Repos ignores YAML pr: triggers). No Azure access.
+#   - terraform fmt of the values and gitleaks over the history;
+#   - the gateway's committed-config check (zava-ai-platform/gateway/scripts/ci/check-config.sh): every
+#     dev and prod value file plans against its gateway stack with mocked providers.
+# The values are checked against the gateway code they will deploy with: zava-ai-platform main for
+# main, release/*, hotfix/* and PRs into main; its develop otherwise. Only the matching job runs.
+trigger:
+  branches:
+    include: [develop, main]
+
+pr: none
+
+parameters:
+  - name: gatewayCode
+    type: object
+    default:
+      - name: develop
+        repository: ai-platform-develop
+        condition: >-
+          not(or(eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+                 startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'),
+                 startsWith(variables['Build.SourceBranch'], 'refs/heads/hotfix/'),
+                 eq(variables['System.PullRequest.TargetBranch'], 'refs/heads/main')))
+      - name: main
+        repository: ai-platform-main
+        condition: >-
+          or(eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+             startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'),
+             startsWith(variables['Build.SourceBranch'], 'refs/heads/hotfix/'),
+             eq(variables['System.PullRequest.TargetBranch'], 'refs/heads/main'))
+
+resources:
+  repositories:
+    # Shared install step and modules/{naming,tags} (the stacks call them by relative path). Pinned to main
+    # for now; move to refs/tags/pipelines/vX.Y.Z once zava-platform tags its pipelines (platform ADR-0113).
+    - repository: zava-platform
+      type: git
+      name: zava-platform
+      ref: refs/heads/main
+    - repository: ai-platform-develop
+      type: git
+      name: zava-ai-platform
+      ref: refs/heads/develop
+    - repository: ai-platform-main
+      type: git
+      name: zava-ai-platform
+      ref: refs/heads/main
+
+pool:
+  name: mdp-devops-eus2-001
+
+jobs:
+  - ${{ each code in parameters.gatewayCode }}:
+      - job: check_against_${{ code.name }}
+        displayName: Check values against gateway code on ${{ code.name }}
+        condition: ${{ code.condition }}
+        variables:
+          TF_PLUGIN_CACHE_DIR: $(Agent.TempDirectory)/terraform-plugin-cache
+          TF_IN_AUTOMATION: "true"
+        steps:
+          # Side by side, as on a laptop (ai-platform ADR-0182).
+          - checkout: self
+            path: s/zava-ai-gateway-config
+            fetchDepth: 0 # gitleaks scans the history
+          - checkout: ${{ code.repository }}
+            path: s/zava-ai-platform
+          - checkout: zava-platform
+            path: s/zava-platform
+
+          - template: pipelines/templates/steps/install-tools.yml@zava-platform
+            parameters:
+              tools: [terraform, gitleaks]
+              platformRoot: $(Pipeline.Workspace)/s/zava-platform
+              terraformVersionFile: $(Pipeline.Workspace)/s/zava-ai-platform/gateway/.terraform-version
+
+          - bash: terraform fmt -check -recursive -diff
+            displayName: terraform fmt
+            workingDirectory: $(Pipeline.Workspace)/s/zava-ai-gateway-config
+
+          - bash: gitleaks git --redact --no-banner --exit-code 1 .
+            displayName: gitleaks
+            workingDirectory: $(Pipeline.Workspace)/s/zava-ai-gateway-config
+
+          - bash: |
+              set -euo pipefail
+              mkdir -p "$TF_PLUGIN_CACHE_DIR"
+              for d in stacks/*/; do terraform -chdir="$d" init -backend=false -input=false >/dev/null; done
+              bash scripts/ci/check-config.sh dev prod
+            displayName: check-config (dev, prod values against gateway ${{ code.name }})
+            workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform/gateway
+            env:
+              CONFIG_DIR: $(Pipeline.Workspace)/s/zava-ai-gateway-config

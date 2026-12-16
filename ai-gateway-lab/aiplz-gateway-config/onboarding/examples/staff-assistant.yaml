@@ -1,0 +1,30 @@
+# Example only (not deployed: pipelines read onboarding/<env>/*.yaml). One agent of a workload: copy it to
+# onboarding/dev/<app>.yaml and replace the all-zero placeholder; CI refuses it in onboarding/dev and onboarding/prod.
+#   object_id:    the agent identity's object (principal) ID from the workload infra's Terraform output (its onboarding
+#                 output holds this whole file), not its client ID (guide page 08, common mistakes).
+#   landing_zone: the workload code of the landing zone the agent runs in; its own file,
+#                 onboarding/dev/landing-zones/<landing_zone>.yaml, attaches the VNet once for all its agents (ADR-052).
+# Onboarding also gives the agent its gateway key (ADR-053): the secret aiplz-gateway-key-<app> in the landing zone's
+# Key Vault, which the agent reads at run time and sends as the api-key header next to its token.
+app: staff-assistant
+kind: app                      # optional: app (default, a container agent in a landing zone) | foundry-project
+landing_zone: sta              # required; same owner_group and same side of the PHI boundary as sta
+env: dev
+owner_group: grp-agent-sta-devs
+data_origin: synthetic         # made-up data only in the lab, whatever the classification below
+callers:                       # object IDs of the agent's managed identities
+  - name: id-agent-sta-asst-dev-eus2
+    object_id: 00000000-0000-0000-0000-000000000000
+models: [gpt-5-mini, text-embedding-3-small]
+limits:
+  tokens_per_minute: 5000
+  tokens_per_month: 500000
+content_safety:
+  prompt_shields: true
+data_protection:                     # required (ADR-048)
+  data_classification: confidential  # public | general | confidential | highly_confidential: decides the PII mode
+  pii_mode: anonymize                # optional: confidential's default (also allowed: block; detect in dev only)
+  detector: language                 # optional: language (default) | deid where the platform runs de-identification
+  extra_categories: []               # opt-in: Age, Date; with deid also Hospital, Organization, Profession
+  log_content: true                  # masked prompt and completion in the traces; false = sizes and counts only
+# key_generation: 2                # optional (ADR-053): raise it to roll the gateway key now (keys also roll every 60 days)

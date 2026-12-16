@@ -1,0 +1,21 @@
+{
+  "type": "Microsoft.Authorization/policyAssignments",
+  "apiVersion": "2024-04-01",
+  "name": "Deny-Bing-Grounding",
+  "location": "${default_location}",
+  "dependsOn": [],
+  "properties": {
+    "description": "PHI landing zones must not ground agents on the public web (platform ADR-0076).",
+    "displayName": "Deny Grounding with Bing",
+    "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Deny-Bing-Grounding",
+    "enforcementMode": "Default",
+    "nonComplianceMessages": [
+      {
+        "message": "Deny Grounding with Bing {enforcementMode} be met."
+      }
+    ],
+    "scope": "/providers/Microsoft.Management/managementGroups/placeholder",
+    "notScopes": [],
+    "parameters": {}
+  }
+}

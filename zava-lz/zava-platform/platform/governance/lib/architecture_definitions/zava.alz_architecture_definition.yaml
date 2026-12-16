@@ -1,0 +1,67 @@
+# Management group hierarchy, ALZ single-platform-subscription ("lite") layout (platform ADR-0029, ADR-0120). No Local MG; no Management,
+# Connectivity, Identity or Security child groups — sub-platform sits in the Platform group.
+# IDs must match local.management_groups in ../../locals.tf (checked by the governance tests).
+name: zava
+management_groups:
+  - id: zava
+    display_name: Zava
+    archetypes:
+      - root_custom
+    exists: false
+    parent_id: null
+
+  - id: zava-platform
+    display_name: Platform
+    archetypes:
+      - platform_custom
+    exists: false
+    parent_id: zava
+
+  - id: zava-ai-platform
+    display_name: AI Platform
+    archetypes:
+      - ai_platform
+    exists: false
+    parent_id: zava-platform
+
+  - id: zava-landingzones
+    display_name: Landing Zones
+    archetypes:
+      - landing_zones_custom
+    exists: false
+    parent_id: zava
+
+  - id: zava-corp
+    display_name: Corp
+    archetypes:
+      - corp_custom
+    exists: false
+    parent_id: zava-landingzones
+
+  - id: zava-corp-phi
+    display_name: Corp PHI
+    archetypes:
+      - corp_phi
+    exists: false
+    parent_id: zava-landingzones
+
+  - id: zava-online
+    display_name: Online
+    archetypes:
+      - online_custom
+    exists: false
+    parent_id: zava-landingzones
+
+  - id: zava-sandbox
+    display_name: Sandbox
+    archetypes:
+      - sandbox_custom
+    exists: false
+    parent_id: zava
+
+  - id: zava-decommissioned
+    display_name: Decommissioned
+    archetypes:
+      - decommissioned_custom
+    exists: false
+    parent_id: zava

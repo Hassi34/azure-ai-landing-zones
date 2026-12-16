@@ -1,0 +1,7 @@
+# Test fixture: the agent's landing zone (stacks/landing-zone attaches it; this stack only reads it).
+landing_zone: sta
+env: dev
+owner_group: grp-agent-sta-devs
+data_boundary: phi
+network:
+  vnet_id: /subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-agent-sta-dev-eus2/providers/Microsoft.Network/virtualNetworks/vnet-agent-sta-dev-eus2

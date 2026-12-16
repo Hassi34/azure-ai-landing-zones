@@ -1,0 +1,53 @@
+# Agent portal — one subscription, dev and prod (platform ADR-0086; portal ADR-0004, ADR-0008)
+# Schema: ../../../README.md#definition-files (platform ADR-0251). Values: platform ADR-0019, ADR-0078,
+# ADR-0120 (subscriptions and budgets), ADR-0021 (tags), ADR-0063 (criticality), ADR-0082 (/22 spokes).
+
+name: portal
+workload: portal
+repository: zava-agent-portal
+
+subscription:
+  # TODO(owner): the real subscription ID, once it is confirmed which subscription plays this role.
+  # Plans stop while a placeholder (00000000-0000-0000-0000-…) is set.
+  id: "00000000-0000-0000-0000-000000000006"
+  display_name: sub-portal
+  management_group_id: zava-online
+
+tags:
+  owner: AI-Platform-Ops
+  cost_center: ai-platform
+  application: agent-portal
+  data_classification: PHI # conversations may contain PHI (platform ADR-0004)
+  criticality: Tier2
+
+budget:
+  amount: 50
+
+resource_providers:
+  - Microsoft.App
+  - Microsoft.ContainerRegistry # one Basic registry per environment (portal ADR-0109)
+  - Microsoft.DocumentDB
+  - Microsoft.Web
+
+# Shared subscription: environment roles apply to rg-portal-<env>-eus2-001 (platform ADR-0258).
+role_assignments:
+  - group: AI-Platform-Ops
+    role: Reader
+
+# Rights outside this subscription (platform ADR-0123): App Insights joins the hub AMPLS and uses the gateway's
+# AI trace workspace; the Reader it brings on rg-aigw-<env>-eus2-001 also lets the portal's Terraform find APIM,
+# API Center and the gateway Key Vault by name (portal ADR-0110, ADR-0111).
+access:
+  hub_ampls: true
+  trace_workspace: aigw
+
+environments:
+  dev:
+    spoke:
+      ip_pool: non-prod
+    role_assignments:
+      - group: AI-Platform-Ops
+        role: Contributor
+  prod:
+    spoke:
+      ip_pool: prod

@@ -1,0 +1,77 @@
+# Teardown job (ADR-028): a plain job, not a deployment job, so it never waits for an approval. Signed in as the
+# apply identity, it runs each unit in order: `destroy` plans a destroy and applies it at once, `converge` applies
+# a change (lab-down's runtime_enabled=false). Prod apply connections only work from main (branch control), and
+# only the pipelines authorised in the bootstrap may use them.
+parameters:
+  - name: name
+    type: string
+    default: teardown
+  - name: displayName
+    type: string
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: repository
+    type: string # aiplz-platform, aiplz-gateway-config or agent-<name> (checked in steps/checkout.yml)
+  - name: repositoryAlias
+    type: string
+    default: self
+    values: [self, platform, gwcfg]
+  - name: platformAlias
+    type: string
+    values: [self, platform]
+  - name: identity
+    type: string # PLATFORM, GWCFG or AGENT_<CODE> (checked in steps/azure-cli.yml)
+  - name: stateContainer
+    type: string
+  - name: units
+    # list of { title, command: destroy|converge, root, stateKey, varFiles: [...], instances: single|<kind>:<glob>,
+    #           instanceVariable: "" or a variable name, env: {...} } (every key present, env may be {})
+    type: object
+  - name: fetchDepth
+    type: number
+    default: 1
+  - name: gitAuth
+    type: boolean
+    default: false
+
+jobs:
+  - job: ${{ parameters.name }}
+    displayName: ${{ parameters.displayName }}
+    timeoutInMinutes: 60
+    variables:
+      - group: vg-aiplz-common
+      - group: vg-aiplz-${{ parameters.environment }}
+      - name: TF_PLUGIN_CACHE_DIR
+        value: $(Agent.TempDirectory)/tf-plugin-cache
+    steps:
+      - template: ../steps/checkout.yml
+        parameters:
+          platformAlias: ${{ parameters.platformAlias }}
+          repository: ${{ parameters.repository }}
+          repositoryAlias: ${{ parameters.repositoryAlias }}
+          fetchDepth: ${{ parameters.fetchDepth }}
+      - template: ../steps/install-terraform.yml
+        parameters:
+          repository: ${{ parameters.repository }}
+      - ${{ if eq(parameters.gitAuth, true) }}:
+          - template: ../steps/git-auth.yml
+      - ${{ each unit in parameters.units }}:
+          - template: ../steps/azure-cli.yml
+            parameters:
+              displayName: ${{ unit.title }}
+              serviceConnection: sc-${{ parameters.repository }}-${{ parameters.environment }}-apply
+              identity: ${{ parameters.identity }}_APPLY
+              terraformVariables: true
+              env: ${{ unit.env }}
+              script: >-
+                python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/terraform_stack.py" ${{ unit.command }}
+                --chdir "$(Pipeline.Workspace)/s/${{ parameters.repository }}/${{ unit.root }}"
+                --repository-root "$(Pipeline.Workspace)/s/${{ parameters.repository }}"
+                --tenant-id "$(TENANT_ID)" --subscription-id "$(SUBSCRIPTION_ID)"
+                --state-resource-group "$(STATE_RESOURCE_GROUP)" --state-account "$(STATE_STORAGE_ACCOUNT)"
+                --state-container "${{ parameters.stateContainer }}" --state-key "${{ unit.stateKey }}"
+                --var-file "${{ join(',', unit.varFiles) }}"
+                --instances "${{ unit.instances }}"
+                --instance-variable "${{ unit.instanceVariable }}"
+                --data-dir "$(Agent.TempDirectory)/tfdata"

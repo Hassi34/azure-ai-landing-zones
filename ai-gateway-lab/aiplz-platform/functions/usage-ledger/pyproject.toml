@@ -1,0 +1,21 @@
+# Settings for the usage ledger function (ruff, pytest), the same rules as scripts/. Not part of the deployed package
+# (.funcignore; scripts/deploy_usage_ledger.py packages only what the function needs).
+[tool.ruff]
+target-version = "py312"
+line-length = 140
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "S", "N", "SIM", "C4", "PTH", "RUF", "PT"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["usage_ledger", "function_app"]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["."]
+# OneDrive holds the repositories: no .pytest_cache next to the code.
+addopts = ["-ra", "--strict-markers", "--strict-config", "-p", "no:cacheprovider"]

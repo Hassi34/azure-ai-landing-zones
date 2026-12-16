@@ -1,0 +1,52 @@
+# lab-down for one environment (ADR-025, ADR-028, ADR-029, ADR-047, brief §5.5). Stages:
+#   lab_gate_<env> → gwcfg_<env>_down → platform_<env>_down → lab_down_<env> (lab-state=down)
+# The agents' runtimes are off already: each agent project's <repo>-down runs at 01:30 UTC.
+# All teardown jobs are plain jobs with the apply connections (no approval); each stage runs only if the previous
+# one succeeded and the gate said up (or force).
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: force
+    type: boolean
+    default: false
+
+stages:
+  - template: ../templates/stages/env-gate.yml
+    parameters:
+      stageName: lab_gate_${{ parameters.environment }}
+      environment: ${{ parameters.environment }}
+      repository: aiplz-platform
+      identity: PLATFORM
+      role: apply
+      force: ${{ parameters.force }}
+      platformAlias: self
+
+  - template: pipelines/stages/deploy.yml@gwcfg
+    parameters:
+      environment: ${{ parameters.environment }}
+      mode: down
+      gateStage: lab_gate_${{ parameters.environment }}
+      gwcfgAlias: gwcfg
+      platformAlias: self
+
+  - template: deploy.yml
+    parameters:
+      environment: ${{ parameters.environment }}
+      mode: down
+      gateStage: lab_gate_${{ parameters.environment }}
+      dependsOn:
+        - gwcfg_${{ parameters.environment }}_down
+
+  - stage: lab_down_${{ parameters.environment }}
+    displayName: lab-state = down (${{ parameters.environment }})
+    dependsOn:
+      - lab_gate_${{ parameters.environment }}
+      - platform_${{ parameters.environment }}_down
+    condition: and(succeeded(), eq(dependencies.lab_gate_${{ parameters.environment }}.outputs['gate.check.isUp'], 'true'))
+    jobs:
+      - template: ../templates/jobs/lab-state.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          state: down
+          platformAlias: self

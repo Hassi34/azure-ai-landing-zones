@@ -1,0 +1,231 @@
+# aiplz-platform deployment for one environment (brief §5.11, §6.2). Used by aiplz-platform-cd, aiplz-platform-ci
+# (apply: false), lab-up (mode up) and lab-down (mode down).
+#   mode up:   [governance] -> network -> monitoring -> identity -> ai_services -> gateway (maxPasses 2, ADR-035)
+#              last stages: plan_platform_<env>_gateway, apply_platform_<env>_gateway
+#              and, after monitoring (apply only): platform_<env>_usage_ledger, the usage ledger function's code
+#              (ADR-051), deployed only where usage_pipeline_enabled and only when the package changed
+#   mode down: destroy stacks/gateway only (APIM and its private endpoint go; everything else stays, ADR-025)
+#              last stage: platform_<env>_down
+# Governance is not environment-scoped: state shared/governance.tfstate, applied with the prod platform connections
+# and gated by the aiplz-platform-prod environment (an unchanged plan needs no approval), never by lab-state.
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: mode
+    type: string
+    default: up
+    values: [up, down]
+  - name: apply # false: plan only (CI)
+    type: boolean
+    default: true
+  - name: includeGovernance
+    type: boolean
+    default: false
+  - name: gateStage # mode up: skip the environment's stacks while it is down; mode down: skip the teardown
+    type: string
+    default: ""
+  - name: dependsOn
+    type: object
+    default: []
+
+stages:
+  - ${{ if eq(parameters.mode, 'up') }}:
+      - ${{ if eq(parameters.includeGovernance, true) }}:
+          - template: ../templates/stages/terraform-stack.yml
+            parameters:
+              stageId: platform_shared_governance
+              displayName: governance (subscription)
+              environment: prod
+              repository: aiplz-platform
+              platformAlias: self
+              identity: PLATFORM
+              root: stacks/governance
+              varFiles: [environments/shared/governance.tfvars]
+              stateContainer: tfstate-platform
+              stateKey: shared/governance.tfstate
+              apply: ${{ parameters.apply }}
+              dependsOn: ${{ parameters.dependsOn }}
+
+      - template: ../templates/stages/terraform-stack.yml
+        parameters:
+          stageId: platform_${{ parameters.environment }}_network
+          displayName: network (${{ parameters.environment }})
+          environment: ${{ parameters.environment }}
+          repository: aiplz-platform
+          platformAlias: self
+          identity: PLATFORM
+          root: stacks/network
+          varFiles:
+            - environments/${{ parameters.environment }}/network.tfvars
+          stateContainer: tfstate-platform
+          stateKey: ${{ parameters.environment }}/network.tfstate
+          apply: ${{ parameters.apply }}
+          ${{ if eq(parameters.includeGovernance, true) }}:
+            after: platform_shared_governance
+          dependsOn: ${{ parameters.dependsOn }}
+          gateStage: ${{ parameters.gateStage }}
+          env:
+            TF_VAR_gateway_config_principal_id: $(GWCFG_APPLY_PRINCIPAL_ID)
+
+      - template: ../templates/stages/terraform-stack.yml
+        parameters:
+          stageId: platform_${{ parameters.environment }}_monitoring
+          displayName: monitoring (${{ parameters.environment }})
+          environment: ${{ parameters.environment }}
+          repository: aiplz-platform
+          platformAlias: self
+          identity: PLATFORM
+          root: stacks/monitoring
+          varFiles:
+            - environments/${{ parameters.environment }}/monitoring.tfvars
+          stateContainer: tfstate-platform
+          stateKey: ${{ parameters.environment }}/monitoring.tfstate
+          apply: ${{ parameters.apply }}
+          after: platform_${{ parameters.environment }}_network
+          gateStage: ${{ parameters.gateStage }}
+
+      - template: ../templates/stages/terraform-stack.yml
+        parameters:
+          stageId: platform_${{ parameters.environment }}_identity
+          displayName: identity (${{ parameters.environment }})
+          environment: ${{ parameters.environment }}
+          repository: aiplz-platform
+          platformAlias: self
+          identity: PLATFORM
+          root: stacks/identity
+          varFiles:
+            - environments/${{ parameters.environment }}/identity.tfvars
+          stateContainer: tfstate-platform
+          stateKey: ${{ parameters.environment }}/identity.tfstate
+          apply: ${{ parameters.apply }}
+          after: platform_${{ parameters.environment }}_monitoring
+          gateStage: ${{ parameters.gateStage }}
+
+      - template: ../templates/stages/terraform-stack.yml
+        parameters:
+          stageId: platform_${{ parameters.environment }}_ai_services
+          displayName: ai-services (${{ parameters.environment }})
+          environment: ${{ parameters.environment }}
+          repository: aiplz-platform
+          platformAlias: self
+          identity: PLATFORM
+          root: stacks/ai-services
+          varFiles:
+            - environments/${{ parameters.environment }}/ai-services.tfvars
+          stateContainer: tfstate-platform
+          stateKey: ${{ parameters.environment }}/ai-services.tfstate
+          apply: ${{ parameters.apply }}
+          after: platform_${{ parameters.environment }}_identity
+          gateStage: ${{ parameters.gateStage }}
+
+      # Pass 1 creates APIM Standard v2 with public access on (Azure refuses it closed); the apply job re-plans and
+      # pass 2 closes it in the same approved run, unless foundry_agents_enabled keeps it open for the Foundry
+      # entrance (ADR-006, ADR-035, ADR-050). T9 checks the state matches the switch.
+      - template: ../templates/stages/terraform-stack.yml
+        parameters:
+          stageId: platform_${{ parameters.environment }}_gateway
+          displayName: gateway (${{ parameters.environment }})
+          environment: ${{ parameters.environment }}
+          repository: aiplz-platform
+          platformAlias: self
+          identity: PLATFORM
+          root: stacks/gateway
+          varFiles:
+            - environments/${{ parameters.environment }}/gateway.tfvars
+          stateContainer: tfstate-platform
+          stateKey: ${{ parameters.environment }}/gateway.tfstate
+          maxPasses: 2
+          apply: ${{ parameters.apply }}
+          after: platform_${{ parameters.environment }}_ai_services
+          gateStage: ${{ parameters.gateStage }}
+          env:
+            TF_VAR_gateway_config_principal_id: $(GWCFG_APPLY_PRINCIPAL_ID)
+
+      # The usage ledger function's code (ADR-051), after the monitoring stack that creates the function app. The check
+      # job (plan identity) reads usage_pipeline_enabled and compares the package with the app's tag; the deployment
+      # job (apply identity, approval on prod) runs only when the pipeline is on and the package changed.
+      - ${{ if eq(parameters.apply, true) }}:
+          - stage: platform_${{ parameters.environment }}_usage_ledger
+            displayName: usage ledger function (${{ parameters.environment }})
+            dependsOn:
+              - plan_platform_${{ parameters.environment }}_monitoring
+              - apply_platform_${{ parameters.environment }}_monitoring
+            condition: and(not(failed()), not(canceled()), in(dependencies.plan_platform_${{ parameters.environment }}_monitoring.result, 'Succeeded', 'SucceededWithIssues'))
+            jobs:
+              - job: check
+                displayName: Package changed? (${{ parameters.environment }})
+                variables:
+                  - group: vg-aiplz-common
+                  - group: vg-aiplz-${{ parameters.environment }}
+                steps:
+                  - template: ../templates/steps/checkout.yml
+                    parameters:
+                      platformAlias: self
+                  - template: ../templates/steps/azure-cli.yml
+                    parameters:
+                      name: decide
+                      displayName: Compare the package with the deployed one (sc-aiplz-platform-${{ parameters.environment }}-plan)
+                      serviceConnection: sc-aiplz-platform-${{ parameters.environment }}-plan
+                      identity: PLATFORM_PLAN
+                      script: >-
+                        python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/deploy_usage_ledger.py" check
+                        --environment ${{ parameters.environment }} --suffix "$(NAME_SUFFIX)" --location "$(LOCATION)"
+              - deployment: deploy
+                displayName: Deploy the usage ledger (${{ parameters.environment }})
+                dependsOn: check
+                condition: and(succeeded(), eq(dependencies.check.outputs['decide.deploy'], 'true'))
+                environment: aiplz-platform-${{ parameters.environment }}
+                timeoutInMinutes: 30
+                variables:
+                  - group: vg-aiplz-common
+                  - group: vg-aiplz-${{ parameters.environment }}
+                strategy:
+                  runOnce:
+                    deploy:
+                      steps:
+                        - template: ../templates/steps/checkout.yml
+                          parameters:
+                            platformAlias: self
+                        - template: ../templates/steps/azure-cli.yml
+                          parameters:
+                            name: deploy
+                            displayName: Zip deployment (sc-aiplz-platform-${{ parameters.environment }}-apply)
+                            serviceConnection: sc-aiplz-platform-${{ parameters.environment }}-apply
+                            identity: PLATFORM_APPLY
+                            script: >-
+                              python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/deploy_usage_ledger.py" deploy
+                              --environment ${{ parameters.environment }} --suffix "$(NAME_SUFFIX)" --location "$(LOCATION)"
+
+  - ${{ if eq(parameters.mode, 'down') }}:
+      - stage: platform_${{ parameters.environment }}_down
+        displayName: Gateway off (${{ parameters.environment }})
+        dependsOn:
+          - ${{ each d in parameters.dependsOn }}:
+              - ${{ d }}
+          - ${{ if ne(parameters.gateStage, '') }}:
+              - ${{ parameters.gateStage }}
+        ${{ if eq(parameters.gateStage, '') }}:
+          condition: succeeded()
+        ${{ else }}:
+          condition: and(succeeded(), eq(dependencies.${{ parameters.gateStage }}.outputs['gate.check.isUp'], 'true'))
+        jobs:
+          - template: ../templates/jobs/terraform-destroy.yml
+            parameters:
+              displayName: Destroy stacks/gateway (${{ parameters.environment }})
+              environment: ${{ parameters.environment }}
+              repository: aiplz-platform
+              platformAlias: self
+              identity: PLATFORM
+              stateContainer: tfstate-platform
+              units:
+                - title: terraform destroy stacks/gateway
+                  command: destroy
+                  root: stacks/gateway
+                  stateKey: ${{ parameters.environment }}/gateway.tfstate
+                  varFiles:
+                    - environments/${{ parameters.environment }}/gateway.tfvars
+                  instances: single
+                  instanceVariable: ""
+                  env:
+                    TF_VAR_gateway_config_principal_id: $(GWCFG_APPLY_PRINCIPAL_ID)

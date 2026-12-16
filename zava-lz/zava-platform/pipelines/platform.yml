@@ -1,0 +1,81 @@
+# Platform layer: three roots in run order (platform ADR-0200, ADR-0202, ADR-0121).
+#   canary: governance only — develop applies it, no approval.
+#   prod:   governance → management → connectivity — main applies each after approval on platform-prod.
+# Every plan uses the plan identity and its own state key; each apply applies its saved plan (ADR-0116).
+trigger:
+  branches:
+    include: [develop, main]
+  paths:
+    include:
+      - platform
+      - modules
+      - pipelines
+
+pr: none
+
+parameters:
+  - name: allowProtectedDeletes
+    displayName: Allow deleting protected resources (management groups, hub network, workspace)
+    type: boolean
+    default: false
+
+pool:
+  name: mdp-devops-eus2-001
+
+stages:
+  - stage: validate
+    displayName: Validate
+    jobs:
+      - template: templates/jobs/validate.yml
+        parameters:
+          roots: [platform/governance, platform/management, platform/connectivity]
+
+  # Canary tree (zava-canary): governance only.
+  - template: templates/stages/terraform-layer.yml
+    parameters:
+      layer: platform
+      environment: canary
+      stack: governance
+      workingDirectory: platform/governance
+      varFiles: [../environments/canary/platform.tfvars, ../environments/canary/governance.tfvars]
+      stateKey: governance.tfstate
+      applyBranch: refs/heads/develop
+      allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+      dependsOn: [validate]
+
+  # Production tree (zava).
+  - template: templates/stages/terraform-layer.yml
+    parameters:
+      layer: platform
+      environment: prod
+      stack: governance
+      workingDirectory: platform/governance
+      varFiles: [../environments/prod/platform.tfvars, ../environments/prod/governance.tfvars]
+      stateKey: governance.tfstate
+      applyBranch: refs/heads/main
+      allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+      dependsOn: [validate]
+
+  - template: templates/stages/terraform-layer.yml
+    parameters:
+      layer: platform
+      environment: prod
+      stack: management
+      workingDirectory: platform/management
+      varFiles: [../environments/prod/platform.tfvars, ../environments/prod/management.tfvars]
+      stateKey: management.tfstate
+      applyBranch: refs/heads/main
+      allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+      dependsOn: [plan_platform_prod_governance, apply_platform_prod_governance]
+
+  - template: templates/stages/terraform-layer.yml
+    parameters:
+      layer: platform
+      environment: prod
+      stack: connectivity
+      workingDirectory: platform/connectivity
+      varFiles: [../environments/prod/platform.tfvars, ../environments/prod/connectivity.tfvars]
+      stateKey: connectivity.tfstate
+      applyBranch: refs/heads/main
+      allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+      dependsOn: [plan_platform_prod_management, apply_platform_prod_management]

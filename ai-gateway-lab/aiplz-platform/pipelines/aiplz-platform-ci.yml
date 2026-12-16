@@ -1,0 +1,74 @@
+# aiplz-platform-ci (data.py PIPELINES): fmt · validate · tflint · checkov · terraform test · plan dev + prod.
+# Queued by the build-validation branch policy on main (Azure Repos ignores YAML `pr:` triggers). Like CD, the
+# environment stacks are planned only while their environment is up (lab-state, ADR-029): each stack looks up what the
+# stacks before it create (subnets, DNS zones, workspace), and in an environment that has never been built those
+# lookups fail. Governance is planned always.
+trigger: none
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: validate
+    displayName: Validate (no Azure access)
+    dependsOn: []
+    jobs:
+      - template: templates/jobs/validate.yml
+        parameters:
+          repository: aiplz-platform
+          platformAlias: self
+          roots: [bootstrap, "stacks/*", "modules/*"]
+
+      - job: scripts
+        displayName: Pipeline scripts and YAML (pytest · ruff · check_pipelines)
+        timeoutInMinutes: 20
+        steps:
+          - template: templates/steps/checkout.yml
+            parameters:
+              platformAlias: self
+          - bash: |
+              set -euo pipefail
+              python3 -m venv "$(Agent.TempDirectory)/venv"
+              "$(Agent.TempDirectory)/venv/bin/pip" install --quiet --disable-pip-version-check -r scripts/requirements-dev.txt
+              cd scripts
+              "$(Agent.TempDirectory)/venv/bin/ruff" check .
+              "$(Agent.TempDirectory)/venv/bin/ruff" format --check .
+              "$(Agent.TempDirectory)/venv/bin/pytest"
+              # Only this repository is checked out: references into the other two are reported, not resolved.
+              "$(Agent.TempDirectory)/venv/bin/python" check_pipelines.py --repository "$(Pipeline.Workspace)/s/aiplz-platform" --allow-missing-repositories
+              bash -n install-tools.sh
+            displayName: ruff · pytest · check_pipelines
+            workingDirectory: $(Pipeline.Workspace)/s/aiplz-platform
+
+  - template: templates/stages/env-gate.yml
+    parameters:
+      stageName: platform_gate_dev
+      environment: dev
+      repository: aiplz-platform
+      identity: PLATFORM
+      platformAlias: self
+      dependsOn: [validate]
+
+  - template: stages/deploy.yml
+    parameters:
+      environment: dev
+      apply: false
+      includeGovernance: true
+      gateStage: platform_gate_dev
+      dependsOn: [validate]
+
+  - template: templates/stages/env-gate.yml
+    parameters:
+      stageName: platform_gate_prod
+      environment: prod
+      repository: aiplz-platform
+      identity: PLATFORM
+      platformAlias: self
+      dependsOn: [plan_platform_dev_gateway]
+
+  - template: stages/deploy.yml
+    parameters:
+      environment: prod
+      apply: false
+      gateStage: platform_gate_prod

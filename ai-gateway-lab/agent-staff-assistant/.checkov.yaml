@@ -1,0 +1,19 @@
+# checkov for this repository (make checkov; read automatically when checkov runs from the repository root).
+# Every skip names its reason; none hides a security control.
+# Terraform: infra/. After `make offline` the template module is a local source, so its resources are scanned too, as
+# composed here (aiplz-platform scans the module on its own as well). Containers: agents/<name>/Dockerfile.
+directory:
+  - infra
+  - agents
+framework:
+  - terraform
+  - dockerfile
+compact: true
+quiet: true
+download-external-modules: false
+skip-check:
+  # Module sources pin the platform's release tag (aiplz-platform modules/agent-landing-zone?ref=v1.0.0, brief 5.7)
+  # rather than a commit hash: the tag IS the template's release contract, and moving to a new template version is a
+  # reviewed change of that ref. Production alternative: protect release tags in Azure Repos (or pin the commit and
+  # record the tag in a comment) so a re-pointed tag cannot change what this landing zone deploys.
+  - CKV_TF_1

@@ -1,0 +1,65 @@
+# Plan + apply stages of infra/ in one environment: the shared terraform-layer.yml (platform ADR-0116,
+# ADR-0130) with this landing zone's three repositories side by side and the access contract key
+# (ska ADR-0102, ADR-0111).
+#   Stages: plan_ska_<env>_infra → apply_ska_<env>_infra (deployment job on ska-<env>; approval on prod).
+#   Vended per environment: vg-ska-<env>, sc-ska-<env>-plan|apply, environment ska-<env> (platform ADR-0254).
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: applyBranch # the environment's branch; plan-only runs never match it
+    type: string
+  - name: action
+    type: string
+    values: [plan, apply, destroy]
+  - name: allowProtectedDeletes
+    type: boolean
+    default: false
+
+stages:
+  - template: pipelines/templates/stages/terraform-layer.yml@zava-platform
+    parameters:
+      layer: ska
+      environment: ${{ parameters.environment }}
+      stack: infra
+      sourceRoot: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant
+      workingDirectory: infra
+      varFiles:
+        - environments/${{ parameters.environment }}/infra.tfvars
+      stateKey: infra.tfstate
+      ${{ if eq(parameters.action, 'destroy') }}:
+        action: destroy
+      ${{ else }}:
+        action: apply
+      ${{ if eq(parameters.action, 'plan') }}:
+        applyBranch: refs/heads/plan-only-never-applies
+      ${{ else }}:
+        applyBranch: ${{ parameters.applyBranch }}
+      allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+      platformRoot: $(Pipeline.Workspace)/s/zava-platform
+      terraformVersionFile: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/.terraform-version
+      checkoutSteps:
+        - checkout: self
+          path: s/zava-staff-knowledge-assistant
+        - checkout: zava-platform
+          path: s/zava-platform
+        - checkout: zava-ai-platform
+          path: s/zava-ai-platform
+        # The ska-assistant contract key, read from the gateway Key Vault by the plan identity (Key Vault
+        # Secrets User on this secret only; hand-over). Plan and apply both need it: the variable is
+        # ephemeral and not saved in the plan. A destroy writes no connection, so it needs no key and still
+        # works after the gateway is gone. The step is inline (not a template reference) because these
+        # steps are expanded inside zava-platform's template. AIGW_KEY_VAULT_NAME: variables/<env>.yml.
+        - ${{ if ne(parameters.action, 'destroy') }}:
+            - task: AzureKeyVault@2
+              displayName: Read the ska-assistant contract key (gateway Key Vault)
+              inputs:
+                azureSubscription: sc-ska-${{ parameters.environment }}-plan
+                KeyVaultName: $(AIGW_KEY_VAULT_NAME)
+                SecretsFilter: SKA-ASSISTANT-LLM-KEY
+                RunAsPreJob: false
+      env:
+        ${{ if eq(parameters.action, 'destroy') }}:
+          TF_VAR_ai_gateway_subscription_key: destroy-writes-no-connection
+        ${{ else }}:
+          TF_VAR_ai_gateway_subscription_key: $(SKA-ASSISTANT-LLM-KEY)

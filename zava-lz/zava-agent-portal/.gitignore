@@ -1,0 +1,41 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+tfplan.json
+crash.log
+crash.*.log
+*_override.tf
+*_override.tf.json
+*.auto.tfvars
+*.auto.tfvars.json
+*.backend.hcl
+
+# Python (backend)
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node (frontend)
+node_modules/
+dist/
+coverage/
+*.local
+.vite/
+
+# Build output and local secrets
+*.tar
+*.tar.gz
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

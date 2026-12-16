@@ -1,0 +1,45 @@
+# aiplz-platform-cd (data.py PIPELINES): on merge to main, governance (subscription) → dev → approval → prod.
+# Each environment's stacks run only while it is up (ADR-029): a gate stage reads lab-state and a down environment
+# is skipped with a warning before any approval is requested; lab-up applies the latest main later. Every stack is
+# plan → saved plan → apply in a deployment job, only when the plan has changes (ADR-033); the gateway stack
+# applies up to twice in the same run (pass 2 closes public access unless foundry_agents_enabled keeps it open for
+# the Foundry entrance, ADR-035, ADR-050).
+trigger:
+  branches:
+    include: [main]
+  paths:
+    exclude: [docs, bootstrap, README.md]
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - template: templates/stages/env-gate.yml
+    parameters:
+      stageName: platform_gate_dev
+      environment: dev
+      repository: aiplz-platform
+      identity: PLATFORM
+      platformAlias: self
+
+  # Governance is not environment-scoped: it applies even while both environments are down (policies, budget).
+  - template: stages/deploy.yml
+    parameters:
+      environment: dev
+      includeGovernance: true
+      gateStage: platform_gate_dev
+
+  - template: templates/stages/env-gate.yml
+    parameters:
+      stageName: platform_gate_prod
+      environment: prod
+      repository: aiplz-platform
+      identity: PLATFORM
+      platformAlias: self
+      dependsOn: [plan_platform_dev_gateway, apply_platform_dev_gateway, platform_dev_usage_ledger]
+
+  - template: stages/deploy.yml
+    parameters:
+      environment: prod
+      gateStage: platform_gate_prod

@@ -1,0 +1,5 @@
+# Copy to backend_override.tf for the very first phase 1 run only (it is gitignored).
+# Delete it before running `terraform init -migrate-state`.
+terraform {
+  backend "local" {}
+}

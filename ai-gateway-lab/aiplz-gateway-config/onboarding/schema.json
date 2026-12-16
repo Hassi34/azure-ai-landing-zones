@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dev.azure.com/contoso-healthcare/ai-platform/_git/aiplz-gateway-config?path=/onboarding/schema.json",
+  "title": "AI gateway onboarding file",
+  "description": "onboarding/<env>/<app>.yaml: one agent's access to the gateway of one environment (guide page 08, ADR-037) and how its personal data is handled, which follows the classification of its data (ADR-048). An agent is a container app in an agent landing zone (kind app, calls /openai from its landing zone, which is attached once by its own file onboarding/<env>/landing-zones/<landing_zone>.yaml, onboarding/landing-zone.schema.json) or a Foundry project whose prompt agents call /foundry/openai (kind foundry-project, no network, ADR-050, in its landing zone's Foundry account); several agents of one workload share one landing zone (aiplz-platform ADR-052). Each agent also gets a gateway key of its own (an APIM subscription key, delivered to its landing zone's Key Vault or its project's gateway connection, ADR-053): the key and a caller's token must belong to the same agent. An agent file never carries a network block. The same rules are enforced by scripts/check_onboarding.py (CI) and by stacks/onboarding (Terraform). Cross-file rules (file name = app, folder = env, an object ID in one file per environment, models deployed in the environment, the Foundry entrance on in the environment, the named landing-zone file present, the same owner_group and the same side of the PHI boundary as that landing zone) are checked by the script, not by this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["app", "env", "owner_group", "data_origin", "callers", "models", "limits", "content_safety", "data_protection"],
+  "allOf": [
+    {
+      "description": "Every agent names its landing zone (ADR-052): an app runs in it, and the landing zone's own file attaches its VNet, once for all its agents; a Foundry project lives in its Foundry account, where the onboarding writes the project's gateway connection (ADR-053), and nothing is peered for it.",
+      "required": ["landing_zone"]
+    },
+    {
+      "description": "A foundry-project's one caller is its project, proj-agent-<landing zone>-<agent code>-<env> (aiplz-platform modules/naming): its managed identity calls, and its gateway connection carries the key (ADR-053). The script also checks that the name carries the file's landing_zone and env.",
+      "if": { "properties": { "kind": { "const": "foundry-project" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "callers": {
+            "maxItems": 1,
+            "items": { "properties": { "name": { "pattern": "^proj-agent-[a-z][a-z0-9]{1,5}-[a-z][a-z0-9]{1,7}-(dev|prod)$" } } }
+          }
+        }
+      }
+    },
+    {
+      "description": "No agent file carries a network block: the network attachment belongs to the landing zone (onboarding/<env>/landing-zones/<landing_zone>.yaml), so two agents on one VNet never create two peerings (ADR-052).",
+      "not": { "required": ["network"] }
+    },
+    {
+      "description": "detect forwards the original text to the model: in prod only for highly_confidential apps, which may send it anyway.",
+      "if": { "properties": { "env": { "const": "prod" } }, "required": ["env"] },
+      "then": {
+        "properties": {
+          "data_protection": {
+            "if": { "properties": { "data_classification": { "const": "highly_confidential" } }, "required": ["data_classification"] },
+            "else": { "properties": { "pii_mode": { "not": { "const": "detect" } } } }
+          }
+        }
+      }
+    }
+  ],
+  "properties": {
+    "app": {
+      "description": "App name, equal to the file name: the token-limit counter key and the app dimension of token metrics.",
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "kind": {
+      "description": "What calls the gateway. app (default): a container agent in an agent landing zone (landing_zone required), calling /openai from the platform's network. foundry-project: a Foundry project whose prompt agents call /foundry/openai with the project's managed identity (callers[].object_id is the project identity's object ID); no network; only where the environment has the Foundry entrance (foundry_agents_enabled, ADR-050).",
+      "enum": ["app", "foundry-project"],
+      "default": "app"
+    },
+    "env": {
+      "description": "Environment, equal to the folder.",
+      "enum": ["dev", "prod"]
+    },
+    "owner_group": {
+      "description": "Entra group that owns the app.",
+      "type": "string",
+      "pattern": "^grp-[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "data_origin": {
+      "description": "Where the app's data comes from. The lab allows synthetic (made-up) data only, whatever data_protection.data_classification says: a highly_confidential app is tested with made-up patients.",
+      "const": "synthetic"
+    },
+    "callers": {
+      "description": "Managed identities that may call the gateway: the token's oid must be one of these object IDs.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "object_id"],
+        "properties": {
+          "name": {
+            "description": "Readable name of the identity (for example id-agent-sta-asst-dev-eus2).",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+          },
+          "object_id": {
+            "description": "The identity's object (principal) ID, lowercase. Not its client ID.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$"
+          }
+        }
+      }
+    },
+    "landing_zone": {
+      "description": "The agent's landing zone: its workload code, the name of onboarding/<env>/landing-zones/<landing_zone>.yaml, which must exist. Required for every kind: an app runs in it, a Foundry project lives in its Foundry account (ADR-053). The agent's owner_group must be the landing zone's, and its data_classification must be on the landing zone's side of the PHI boundary: highly_confidential only in a phi landing zone, every other classification only in a non-phi one (ADR-052).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]{1,5}$"
+    },
+    "network": {
+      "description": "Not allowed in an agent file (the rule above): the landing zone's file carries network.vnet_id. Listed here so the refusal is said in words, not as an unexpected property."
+    },
+    "models": {
+      "description": "Deployments the app may call; each must exist in the environment (environments/<env>/apis.tfvars).",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tokens_per_minute", "tokens_per_month"],
+      "properties": {
+        "tokens_per_minute": {
+          "description": "llm-token-limit per minute: over it, 429 with Retry-After.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "tokens_per_month": {
+          "description": "Monthly token quota: used up, 403. At least tokens_per_minute.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "content_safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prompt_shields"],
+      "properties": {
+        "prompt_shields": {
+          "description": "Run llm-content-safety (Prompt Shields and harm categories) on the app's chat calls.",
+          "type": "boolean"
+        }
+      }
+    },
+    "data_protection": {
+      "description": "PII/PHI protection at the gateway (ADR-048). Required: every app declares the classification of its data, which decides the default pii_mode and the modes the app may choose instead.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["data_classification"],
+      "properties": {
+        "data_classification": {
+          "description": "Sensitivity of the data the app handles, named after Microsoft Purview's default sensitivity labels. public, general: must never hold PHI (demos, analytics, public content); confidential: business data where PHI may arrive by accident (admin and HR assistants); highly_confidential: needs real patient data (clinical assistants).",
+          "enum": ["public", "general", "confidential", "highly_confidential"]
+        },
+        "pii_mode": {
+          "description": "Optional; without it the classification's default (the rules below). anonymize: mask before the model and restore the answer (streaming refused with 400 streaming_not_supported); block: refuse a request with any entity (403 pii_blocked); detect: count and log masked, forward the original unchanged (dev for any classification, prod for highly_confidential only); off: no detection, sizes only in the traces.",
+          "enum": ["anonymize", "block", "detect", "off"]
+        },
+        "detector": {
+          "description": "What finds the personal data. language (default): Azure AI Language PII on the Foundry account. deid: the Azure Health Data Services de-identification service (the 18 HIPAA identifiers and more), only where the environment has it (deid_enabled in environments/<env>/onboarding.tfvars). Both add the MRN pattern.",
+          "enum": ["language", "deid"],
+          "default": "language"
+        },
+        "extra_categories": {
+          "description": "Categories masked on top of the defaults, because they carry clinical meaning: Age and Date (either detector); Hospital, Organization and Profession (the deid detector only).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": ["Age", "Date", "Hospital", "Organization", "Profession"]
+          },
+          "default": []
+        },
+        "log_content": {
+          "description": "Masked prompt and completion in the gateway's traces (central App Insights, read by Security and platform engineers); false logs sizes and counts only.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "allOf": [
+        {
+          "description": "public and general data must never hold PHI: block by default, anonymize when the app needs the rest of the text.",
+          "if": { "properties": { "data_classification": { "enum": ["public", "general"] } }, "required": ["data_classification"] },
+          "then": { "properties": { "pii_mode": { "enum": ["block", "anonymize", "detect"], "default": "block" } } }
+        },
+        {
+          "description": "confidential business data may hold PHI by accident: anonymize by default, block when the app should refuse it.",
+          "if": { "properties": { "data_classification": { "const": "confidential" } }, "required": ["data_classification"] },
+          "then": { "properties": { "pii_mode": { "enum": ["anonymize", "block", "detect"], "default": "anonymize" } } }
+        },
+        {
+          "description": "highly_confidential apps need the real patient data: off by default, anonymize or block when they choose.",
+          "if": { "properties": { "data_classification": { "const": "highly_confidential" } }, "required": ["data_classification"] },
+          "then": { "properties": { "pii_mode": { "enum": ["off", "anonymize", "block", "detect"], "default": "off" } } }
+        },
+        {
+          "description": "Hospital, Organization and Profession are categories of the de-identification service: only the deid detector finds them.",
+          "if": { "properties": { "extra_categories": { "contains": { "enum": ["Hospital", "Organization", "Profession"] } } }, "required": ["extra_categories"] },
+          "then": { "required": ["detector"], "properties": { "detector": { "const": "deid" } } }
+        }
+      ]
+    },
+    "key_generation": {
+      "description": "Raise it to roll the agent's gateway key now (ADR-053): APIM regenerates the key and the onboarding state delivers the new one. Keys also roll every 60 days on their own. Default 1.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    }
+  }
+}

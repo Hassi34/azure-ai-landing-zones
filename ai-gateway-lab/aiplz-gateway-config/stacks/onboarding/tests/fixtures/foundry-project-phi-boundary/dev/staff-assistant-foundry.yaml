@@ -1,0 +1,18 @@
+# Test fixture: a Foundry project with PHI in a non-phi landing zone (refused: the PHI boundary, ADR-052).
+app: staff-assistant-foundry
+kind: foundry-project
+landing_zone: sta
+env: dev
+owner_group: grp-agent-sta-devs
+data_origin: synthetic
+callers:
+  - name: proj-agent-sta-fdry-dev
+    object_id: 55555555-5555-4555-8555-555555555555
+models: [gpt-5-mini]
+limits:
+  tokens_per_minute: 5000
+  tokens_per_month: 500000
+content_safety:
+  prompt_shields: true
+data_protection:
+  data_classification: highly_confidential

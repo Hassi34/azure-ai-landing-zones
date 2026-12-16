@@ -1,0 +1,206 @@
+# aiplz-gateway-config deployment for one environment (brief §5.8, §5.11, ADR-037). Used by
+# aiplz-gateway-config-cd, aiplz-gateway-config-ci (apply: false), lab-up (mode up) and lab-down (mode down).
+#   mode up:   landing zones (one state per onboarding/<env>/landing-zones/<landing_zone>.yaml: peerings, DNS link)
+#              -> onboarding (one state per agent, onboarding/<env>/<app>.yaml: its fragment) -> apis -> destroy the
+#              orphaned onboarding states (agent files that are gone) -> destroy the orphaned landing-zone states. A
+#              landing zone is attached before its agents are admitted and detached only after them; an agent's
+#              fragment exists before the API policy includes it and the include is gone before its fragment is
+#              destroyed (ADR-037, ADR-038, aiplz-platform ADR-052).
+#              last stages: plan_gwcfg_<env>_landing_zone_orphans, apply_gwcfg_<env>_landing_zone_orphans
+#   mode down: destroy apis first (its API policy includes the app fragments, ADR-038), then every onboarding state,
+#              then every landing-zone state of the environment. last stage: gwcfg_<env>_down
+# Templates come from aiplz-platform (@platform): the consuming pipeline declares that repository resource.
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: mode
+    type: string
+    default: up
+    values: [up, down]
+  - name: apply
+    type: boolean
+    default: true
+  - name: gateStage
+    type: string
+    default: ""
+  - name: dependsOn
+    type: object
+    default: []
+  - name: gwcfgAlias # self in this repository's pipelines, gwcfg in lab-up/lab-down
+    type: string
+    default: self
+    values: [self, gwcfg]
+  - name: platformAlias # platform here, self in lab-up/lab-down
+    type: string
+    default: platform
+    values: [self, platform]
+
+stages:
+  - ${{ if eq(parameters.mode, 'up') }}:
+      # One state per landing zone (ADR-052): its peerings and DNS link, once for all the workload's agents.
+      - template: pipelines/templates/stages/terraform-stack.yml@platform
+        parameters:
+          stageId: gwcfg_${{ parameters.environment }}_landing_zones
+          displayName: landing zones (${{ parameters.environment }})
+          environment: ${{ parameters.environment }}
+          repository: aiplz-gateway-config
+          repositoryAlias: ${{ parameters.gwcfgAlias }}
+          platformAlias: ${{ parameters.platformAlias }}
+          identity: GWCFG
+          root: stacks/landing-zone
+          varFiles:
+            - environments/${{ parameters.environment }}/landing-zone.tfvars
+          stateContainer: tfstate-gateway-config
+          stateKey: ${{ parameters.environment }}/landing-zones/{name}.tfstate
+          instances: files:onboarding/${{ parameters.environment }}/landing-zones/*.yaml
+          instanceVariable: landing_zone_file
+          gitAuth: true
+          apply: ${{ parameters.apply }}
+          dependsOn: ${{ parameters.dependsOn }}
+          gateStage: ${{ parameters.gateStage }}
+
+      - template: pipelines/templates/stages/terraform-stack.yml@platform
+        parameters:
+          stageId: gwcfg_${{ parameters.environment }}_onboarding
+          displayName: onboarding (${{ parameters.environment }})
+          environment: ${{ parameters.environment }}
+          repository: aiplz-gateway-config
+          repositoryAlias: ${{ parameters.gwcfgAlias }}
+          platformAlias: ${{ parameters.platformAlias }}
+          identity: GWCFG
+          root: stacks/onboarding
+          varFiles:
+            - environments/${{ parameters.environment }}/onboarding.tfvars
+          stateContainer: tfstate-gateway-config
+          stateKey: ${{ parameters.environment }}/onboarding/{name}.tfstate
+          instances: files:onboarding/${{ parameters.environment }}/*.yaml
+          instanceVariable: onboarding_file
+          gitAuth: true
+          apply: ${{ parameters.apply }}
+          after: gwcfg_${{ parameters.environment }}_landing_zones
+          gateStage: ${{ parameters.gateStage }}
+
+      - template: pipelines/templates/stages/terraform-stack.yml@platform
+        parameters:
+          stageId: gwcfg_${{ parameters.environment }}_apis
+          displayName: apis (${{ parameters.environment }})
+          environment: ${{ parameters.environment }}
+          repository: aiplz-gateway-config
+          repositoryAlias: ${{ parameters.gwcfgAlias }}
+          platformAlias: ${{ parameters.platformAlias }}
+          identity: GWCFG
+          root: stacks/apis
+          varFiles:
+            - environments/${{ parameters.environment }}/apis.tfvars
+          stateContainer: tfstate-gateway-config
+          stateKey: ${{ parameters.environment }}/apis.tfstate
+          gitAuth: true
+          apply: ${{ parameters.apply }}
+          after: gwcfg_${{ parameters.environment }}_onboarding
+          gateStage: ${{ parameters.gateStage }}
+          env:
+            TF_VAR_onboarding_dir: $(Pipeline.Workspace)/s/aiplz-gateway-config/onboarding/${{ parameters.environment }}
+
+      # States whose onboarding file is gone: a destroy plan per orphan. The root gets the path the file had; it no
+      # longer exists, so stacks/onboarding plans the agent's removal (ADR-037). The apply deletes the emptied blob.
+      - template: pipelines/templates/stages/terraform-stack.yml@platform
+        parameters:
+          stageId: gwcfg_${{ parameters.environment }}_orphans
+          displayName: removed apps (${{ parameters.environment }})
+          environment: ${{ parameters.environment }}
+          repository: aiplz-gateway-config
+          repositoryAlias: ${{ parameters.gwcfgAlias }}
+          platformAlias: ${{ parameters.platformAlias }}
+          identity: GWCFG
+          root: stacks/onboarding
+          varFiles:
+            - environments/${{ parameters.environment }}/onboarding.tfvars
+          stateContainer: tfstate-gateway-config
+          stateKey: ${{ parameters.environment }}/onboarding/{name}.tfstate
+          instances: orphans:onboarding/${{ parameters.environment }}/*.yaml
+          instanceVariable: onboarding_file
+          destroy: true
+          gitAuth: true
+          apply: ${{ parameters.apply }}
+          after: gwcfg_${{ parameters.environment }}_apis
+          gateStage: ${{ parameters.gateStage }}
+
+      # Landing zones whose file is gone, last: after their agents' states (ADR-052). stacks/landing-zone refuses the
+      # removal while an agent file of the environment still names the landing zone.
+      - template: pipelines/templates/stages/terraform-stack.yml@platform
+        parameters:
+          stageId: gwcfg_${{ parameters.environment }}_landing_zone_orphans
+          displayName: removed landing zones (${{ parameters.environment }})
+          environment: ${{ parameters.environment }}
+          repository: aiplz-gateway-config
+          repositoryAlias: ${{ parameters.gwcfgAlias }}
+          platformAlias: ${{ parameters.platformAlias }}
+          identity: GWCFG
+          root: stacks/landing-zone
+          varFiles:
+            - environments/${{ parameters.environment }}/landing-zone.tfvars
+          stateContainer: tfstate-gateway-config
+          stateKey: ${{ parameters.environment }}/landing-zones/{name}.tfstate
+          instances: orphans:onboarding/${{ parameters.environment }}/landing-zones/*.yaml
+          instanceVariable: landing_zone_file
+          destroy: true
+          gitAuth: true
+          apply: ${{ parameters.apply }}
+          after: gwcfg_${{ parameters.environment }}_orphans
+          gateStage: ${{ parameters.gateStage }}
+
+  - ${{ if eq(parameters.mode, 'down') }}:
+      - stage: gwcfg_${{ parameters.environment }}_down
+        displayName: Gateway configuration off (${{ parameters.environment }})
+        dependsOn:
+          - ${{ each d in parameters.dependsOn }}:
+              - ${{ d }}
+          - ${{ if ne(parameters.gateStage, '') }}:
+              - ${{ parameters.gateStage }}
+        ${{ if eq(parameters.gateStage, '') }}:
+          condition: succeeded()
+        ${{ else }}:
+          condition: and(succeeded(), eq(dependencies.${{ parameters.gateStage }}.outputs['gate.check.isUp'], 'true'))
+        jobs:
+          - template: pipelines/templates/jobs/terraform-destroy.yml@platform
+            parameters:
+              displayName: Destroy apis, then every onboarding state, then every landing-zone state (${{ parameters.environment }})
+              environment: ${{ parameters.environment }}
+              repository: aiplz-gateway-config
+              repositoryAlias: ${{ parameters.gwcfgAlias }}
+              platformAlias: ${{ parameters.platformAlias }}
+              identity: GWCFG
+              stateContainer: tfstate-gateway-config
+              gitAuth: true
+              units:
+                - title: terraform destroy stacks/apis
+                  command: destroy
+                  root: stacks/apis
+                  stateKey: ${{ parameters.environment }}/apis.tfstate
+                  varFiles:
+                    - environments/${{ parameters.environment }}/apis.tfvars
+                  instances: single
+                  instanceVariable: ""
+                  env:
+                    TF_VAR_onboarding_dir: $(Pipeline.Workspace)/s/aiplz-gateway-config/onboarding/${{ parameters.environment }}
+                - title: terraform destroy every onboarding state
+                  command: destroy
+                  root: stacks/onboarding
+                  stateKey: ${{ parameters.environment }}/onboarding/{name}.tfstate
+                  varFiles:
+                    - environments/${{ parameters.environment }}/onboarding.tfvars
+                  instances: states:onboarding/${{ parameters.environment }}/*.yaml
+                  instanceVariable: onboarding_file
+                  env:
+                    AIPLZ_UNIT: onboarding
+                - title: terraform destroy every landing-zone state
+                  command: destroy
+                  root: stacks/landing-zone
+                  stateKey: ${{ parameters.environment }}/landing-zones/{name}.tfstate
+                  varFiles:
+                    - environments/${{ parameters.environment }}/landing-zone.tfvars
+                  instances: states:onboarding/${{ parameters.environment }}/landing-zones/*.yaml
+                  instanceVariable: landing_zone_file
+                  env:
+                    AIPLZ_UNIT: landing-zones

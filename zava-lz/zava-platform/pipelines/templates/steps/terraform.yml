@@ -1,0 +1,42 @@
+# Run a Terraform command as the plan or apply identity (platform ADR-0115).
+# Expects the variable group vg-<layer>-<env> (names: BACKEND_*, ARM_TENANT_ID, ARM_SUBSCRIPTION_ID,
+# PLAN_/APPLY_CLIENT_ID, PLAN_/APPLY_SERVICE_CONNECTION_ID) to be linked to the stage or job.
+parameters:
+  - name: displayName
+    type: string
+  - name: name
+    type: string
+    default: terraform
+  - name: workingDirectory
+    type: string
+  - name: role
+    type: string
+    values: [plan, apply]
+  - name: script
+    type: string
+  - name: env
+    type: object
+    default: {}
+
+steps:
+  - bash: |
+      set -euo pipefail
+      ${{ parameters.script }}
+    name: ${{ parameters.name }}
+    displayName: ${{ parameters.displayName }}
+    workingDirectory: ${{ parameters.workingDirectory }}
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+      ARM_TENANT_ID: $(ARM_TENANT_ID)
+      ARM_SUBSCRIPTION_ID: $(ARM_SUBSCRIPTION_ID)
+      ARM_CLIENT_ID: $(${{ upper(parameters.role) }}_CLIENT_ID)
+      # ID-token refresh: providers and the backend request fresh tokens for this service connection.
+      ARM_OIDC_AZURE_SERVICE_CONNECTION_ID: $(${{ upper(parameters.role) }}_SERVICE_CONNECTION_ID)
+      ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID: $(${{ upper(parameters.role) }}_SERVICE_CONNECTION_ID)
+      ARM_OIDC_REQUEST_TOKEN: $(System.AccessToken)
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      ${{ each pair in parameters.env }}:
+        ${{ pair.key }}: ${{ pair.value }}

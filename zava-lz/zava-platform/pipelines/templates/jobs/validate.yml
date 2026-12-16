@@ -1,0 +1,54 @@
+# Validate job (platform ADR-0018, ADR-0057, ADR-0118): fmt, validate, tflint, terraform test for each
+# root, then checkov against the reviewed baseline and gitleaks. No Azure access.
+parameters:
+  - name: roots # Terraform roots/modules, relative to the repository root
+    type: object
+  - name: platformRoot
+    type: string
+    default: $(Build.SourcesDirectory)
+
+jobs:
+  - job: validate
+    displayName: Validate
+    variables:
+      TF_DATA_DIR: $(Agent.TempDirectory)/tfdata
+    steps:
+      - checkout: self
+        fetchDepth: 0
+
+      - template: ../steps/install-tools.yml
+        parameters:
+          tools: [terraform, tflint, gitleaks, checkov]
+          platformRoot: ${{ parameters.platformRoot }}
+
+      - bash: terraform fmt -check -recursive -diff
+        displayName: terraform fmt
+
+      - bash: tflint --init --config "$(Build.SourcesDirectory)/.tflint.hcl"
+        displayName: tflint --init
+
+      - ${{ each root in parameters.roots }}:
+          - bash: |
+              set -euo pipefail
+              export TF_DATA_DIR="$(Agent.TempDirectory)/tfdata/$(echo '${{ root }}' | tr '/' '-')"
+              terraform init -backend=false -input=false
+              terraform validate
+              tflint --config "$(Build.SourcesDirectory)/.tflint.hcl" --format compact
+              if [ -d tests ]; then terraform test; else echo "no tests in ${{ root }}"; fi
+            displayName: ${{ root }}
+            workingDirectory: $(Build.SourcesDirectory)/${{ root }}
+
+      - bash: |
+          set -euo pipefail
+          baseline="$(Build.SourcesDirectory)/.checkov.baseline"
+          checkov --directory "$(Build.SourcesDirectory)" --framework terraform --quiet --compact \
+            --skip-path '/tests/' --baseline "$baseline"
+        displayName: checkov (against .checkov.baseline)
+
+      - bash: gitleaks git --redact --no-banner --exit-code 1 "$(Build.SourcesDirectory)"
+        displayName: gitleaks
+
+      - bash: |
+          if [ -d pipelines/tests ]; then python3 -m unittest discover -s pipelines/tests; else echo "no pipeline script tests"; fi
+        displayName: Pipeline script tests
+        workingDirectory: $(Build.SourcesDirectory)

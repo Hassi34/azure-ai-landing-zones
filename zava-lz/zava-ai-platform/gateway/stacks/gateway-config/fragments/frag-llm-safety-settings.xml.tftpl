@@ -1,0 +1,13 @@
+<fragment>
+    <!--
+        Zava (ai-platform ADR-0009, ADR-0031, ADR-0103): PII settings of the LLM API policies.
+        Every LLM request is anonymised (never blocked) and audited; the PII service fails closed
+        (502) unless continueOnNLPError is set. Owned by gateway-config (llm_safety), not by contracts.
+    -->
+    <set-variable name="piiAnonymizationEnabled" value="true" />
+    <set-variable name="piiAuditEnabled" value="true" />
+    <set-variable name="piiConfidenceThreshold" value="${confidence_threshold}" />
+    <set-variable name="piiEntityCategoryExclusions" value="${category_exclusions}" />
+    <set-variable name="piiDetectionLanguage" value="${detection_language}" />
+    <set-variable name="continueOnNLPError" value="false" />
+</fragment>

@@ -1,0 +1,105 @@
+# Repository validation for zava-staff-knowledge-assistant (ska ADR-0111, ADR-0117). Runs on pushes to
+# develop/main and as PR build validation (branch policies; Azure Repos ignores YAML pr: triggers).
+# No Azure access. Repositories side by side as on a laptop: infra/ calls the agent landing zone template and
+# zava-platform/modules by relative path.
+trigger:
+  branches:
+    include: [develop, main]
+
+pr: none
+
+resources:
+  repositories:
+    - repository: zava-platform
+      type: git
+      name: zava-platform
+      ref: refs/heads/main
+    - repository: zava-ai-platform
+      type: git
+      name: zava-ai-platform
+      ref: refs/heads/main
+
+pool:
+  name: mdp-devops-eus2-001
+
+stages:
+  - stage: validate
+    displayName: Validate
+    jobs:
+      - job: validate
+        displayName: Validate
+        timeoutInMinutes: 60
+        variables:
+          TF_DATA_DIR: $(Agent.TempDirectory)/tfdata
+          TF_PLUGIN_CACHE_DIR: $(Agent.TempDirectory)/terraform-plugin-cache
+          TF_IN_AUTOMATION: "true"
+          REPO: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant
+          PYTHONPATH: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/common:$(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/knowledge:$(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/agent:$(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/evaluation
+        steps:
+          - checkout: self
+            path: s/zava-staff-knowledge-assistant
+            fetchDepth: 0 # gitleaks scans the history
+          - checkout: zava-platform
+            path: s/zava-platform
+          - checkout: zava-ai-platform
+            path: s/zava-ai-platform
+
+          - template: pipelines/templates/steps/install-tools.yml@zava-platform
+            parameters:
+              tools: [terraform, tflint, gitleaks, checkov]
+              platformRoot: $(Pipeline.Workspace)/s/zava-platform
+              terraformVersionFile: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/.terraform-version
+
+          - bash: terraform fmt -check -recursive -diff
+            displayName: terraform fmt
+            workingDirectory: $(REPO)
+
+          - bash: |
+              set -euo pipefail
+              mkdir -p "$TF_PLUGIN_CACHE_DIR"
+              terraform init -backend=false -input=false
+              terraform validate
+              tflint --init --config "$(REPO)/.tflint.hcl"
+              tflint --config "$(REPO)/.tflint.hcl" --format compact
+              terraform test
+            displayName: infra — init, validate, tflint, terraform test (mocked)
+            workingDirectory: $(REPO)/infra
+
+          - bash: >-
+              checkov --directory . --framework terraform --quiet --compact
+              --skip-path '/tests/' --baseline .checkov.baseline
+            displayName: checkov (against .checkov.baseline)
+            workingDirectory: $(REPO)
+
+          - bash: gitleaks git --redact --no-banner --exit-code 1 --config .gitleaks.toml .
+            displayName: gitleaks
+            workingDirectory: $(REPO)
+
+          - bash: |
+              set -euo pipefail
+              python3 -c 'import sys; assert sys.version_info >= (3, 10), sys.version'
+              python3 -m venv "$(Agent.TempDirectory)/venv"
+              "$(Agent.TempDirectory)/venv/bin/pip" install --quiet --disable-pip-version-check -r requirements.txt
+            displayName: Python environment (requirements.txt)
+            workingDirectory: $(REPO)
+
+          - bash: |
+              set -euo pipefail
+              for suite in common knowledge agent evaluation pipelines; do
+                echo "##[group]$suite"
+                "$(Agent.TempDirectory)/venv/bin/python" -m unittest discover -s "$suite/tests" -v
+                echo "##[endgroup]"
+              done
+            displayName: Python unit tests (common, knowledge, agent, evaluation, pipelines)
+            workingDirectory: $(REPO)
+
+          - bash: |
+              set -euo pipefail
+              for env in dev prod; do
+                "$(Agent.TempDirectory)/venv/bin/python" -m ska_knowledge.deploy --environment "$env" \
+                  --outputs pipelines/tests/fixtures/infra-outputs-$env.json --dry-run "$(Agent.TempDirectory)/rendered/$env"
+                "$(Agent.TempDirectory)/venv/bin/python" -m ska_agent.deploy --environment "$env" \
+                  --outputs pipelines/tests/fixtures/infra-outputs-$env.json --dry-run
+              done
+            displayName: Render knowledge definitions and the agent (dry run, both environments)
+            workingDirectory: $(REPO)

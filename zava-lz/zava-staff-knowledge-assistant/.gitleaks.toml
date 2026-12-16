@@ -1,0 +1,9 @@
+# gitleaks configuration for pipelines/ci.yml (ska ADR-0117): default rules plus narrow allowlists for known
+# false positives. Every entry says why it is safe.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test doubles: obviously fake key strings used by unit and Terraform tests, never real credentials"
+regexTarget = "match"
+regexes = ['''test-(embeddings-)?key-not-a-secret''', '''dry-run-placeholder''', '''destroy-writes-no-connection''']

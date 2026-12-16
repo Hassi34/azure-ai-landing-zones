@@ -1,0 +1,5 @@
+# First run only (guide 2.2): copy to backend_override.tf (git-ignored), so the state stays on your laptop until the
+# storage account exists. Delete backend_override.tf before `terraform init -migrate-state` (guide 2.3).
+terraform {
+  backend "local" {}
+}

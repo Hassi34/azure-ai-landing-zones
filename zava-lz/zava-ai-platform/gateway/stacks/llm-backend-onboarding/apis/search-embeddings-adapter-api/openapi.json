@@ -1,0 +1,50 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "Search embeddings adapter",
+    "description": "AI Search custom Web API skill and vectorizer → embeddings on the gateway's Azure OpenAI API (ai-platform ADR-0188, ska ADR-0121).",
+    "version": "1.0"
+  },
+  "paths": {
+    "/deployments/{deployment-id}/embeddings": {
+      "post": {
+        "operationId": "search-embeddings",
+        "summary": "Embed AI Search records",
+        "description": "Body: {\"values\": [{\"recordId\": \"0\", \"data\": {\"text\": \"...\"}}]}. Returns {\"values\": [{\"recordId\": \"0\", \"data\": {\"vector\": [...]}, \"errors\": null, \"warnings\": null}]}. Send the access contract's key in api-key and a token for the gateway app in Authorization: both go on to the Azure OpenAI API unchanged.",
+        "parameters": [
+          { "name": "deployment-id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "api-version", "in": "query", "required": true, "schema": { "type": "string", "example": "2024-10-21" } },
+          { "name": "dimensions", "in": "query", "required": false, "schema": { "type": "integer", "example": 1536 } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["values"],
+                "properties": {
+                  "values": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "recordId": { "type": "string" },
+                        "data": { "type": "object", "properties": { "text": { "type": "string" } } }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "One vector per record, in AI Search's custom Web API format." },
+          "400": { "description": "Not an AI Search custom Web API body." },
+          "401": { "description": "No contract key or no bearer token (the Azure OpenAI API checks both)." }
+        }
+      }
+    }
+  }
+}

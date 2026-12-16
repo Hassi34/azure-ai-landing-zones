@@ -1,0 +1,68 @@
+# Staff knowledge assistant landing zone: plan, apply or destroy infra/ in one environment per run
+# (ska ADR-0111; platform ADR-0056, ADR-0116). The environment comes from the branch:
+#   develop             → dev:  plan, then apply (no approval)
+#   main                → prod: plan, then apply after approval on the ska-prod environment
+#   release/*, hotfix/* → prod: plan only
+#   any other branch    → dev:  plan only (also PR build validation, once a branch policy adds it)
+# action: plan never applies; destroy plans with -destroy and applies that plan on the environment's branch
+# (teardown order: this landing zone before the AI gateway — zava-platform/docs/runbook-lab-lifecycle.md).
+trigger:
+  branches:
+    include: [develop, main, release/*, hotfix/*]
+  paths:
+    include: [infra, pipelines/infra.yml, pipelines/templates/infra-stages.yml, pipelines/variables, .terraform-version]
+
+pr: none
+
+parameters:
+  - name: action
+    displayName: Action (plan never applies; destroy needs allowProtectedDeletes)
+    type: string
+    default: apply
+    values: [plan, apply, destroy]
+  - name: allowProtectedDeletes
+    displayName: Allow deleting protected resources (Foundry, Cosmos DB, storage, Key Vault, workspaces)
+    type: boolean
+    default: false
+
+resources:
+  repositories:
+    # Shared pipeline templates and scripts, and modules/naming + modules/tags called by relative path.
+    # Pinned to main until zava-platform tags its pipelines (refs/tags/pipelines/vX.Y.Z, platform ADR-0113).
+    - repository: zava-platform
+      type: git
+      name: zava-platform
+      ref: refs/heads/main
+    # The agent landing zone template, called by relative path from infra/main.tf. Pinned to main until the
+    # template is tagged; then infra/main.tf uses the agent-landing-zone/vX.Y.Z git source and this
+    # checkout goes away (ska ADR-0100).
+    - repository: zava-ai-platform
+      type: git
+      name: zava-ai-platform
+      ref: refs/heads/main
+
+pool:
+  name: mdp-devops-eus2-001
+
+# Non-secret values of the environment this run targets (gateway Key Vault name).
+variables:
+  - ${{ if or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'), startsWith(variables['Build.SourceBranch'], 'refs/heads/hotfix/')) }}:
+      - template: variables/prod.yml
+  - ${{ else }}:
+      - template: variables/dev.yml
+
+stages:
+  - ${{ if or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'), startsWith(variables['Build.SourceBranch'], 'refs/heads/hotfix/')) }}:
+      - template: templates/infra-stages.yml
+        parameters:
+          environment: prod
+          applyBranch: refs/heads/main
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+  - ${{ else }}:
+      - template: templates/infra-stages.yml
+        parameters:
+          environment: dev
+          applyBranch: refs/heads/develop
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}

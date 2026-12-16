@@ -1,0 +1,14 @@
+# Platform, ALZ single-platform-subscription ("lite") pattern (platform ADR-0120, ADR-0216): sub-platform
+# sits here, so the Connectivity and Identity archetype policies are assigned at this group, as
+# Enterprise-Scale does for `singlePlatformSubscriptionId`. Deny-Public-IP (identity) is NOT assigned:
+# the firewall and Bastion need public IPs. Management and Security archetypes have no assignments.
+base_archetype: platform
+name: platform_custom
+policy_assignments_to_add: [Enable-DDoS-VNET, Deny-MgmtPorts-Internet, Deny-Subnet-Without-Nsg, Deploy-VM-Backup]
+policy_assignments_to_remove: []
+policy_definitions_to_add: []
+policy_definitions_to_remove: []
+policy_set_definitions_to_add: []
+policy_set_definitions_to_remove: []
+role_definitions_to_add: []
+role_definitions_to_remove: []

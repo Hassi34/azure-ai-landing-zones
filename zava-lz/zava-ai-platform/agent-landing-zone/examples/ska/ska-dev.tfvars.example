@@ -1,0 +1,17 @@
+# Copy to environments/dev.tfvars in zava-staff-knowledge-assistant. No secrets here: the access
+# contract key arrives as TF_VAR_ai_gateway_subscription_key from a secret pipeline variable.
+
+environment = "dev"
+
+# From the assistant's access contract in zava-ai-gateway-config (dev: 10k TPM / 1M tokens, ska ADR-0004).
+# apim-aigw-<env>-eus2-<sfx>: <sfx> = naming-module suffix seeded with the sub-aigw-dev subscription ID.
+ai_gateway_endpoint = "https://apim-aigw-dev-eus2-xxxx.azure-api.net"
+# Identifier URI of app-aigw-dev (api://<client-id>, platform ADR-0108).
+ai_gateway_audience = "api://00000000-0000-0000-0000-000000000000"
+ai_gateway_models = [
+  { name = "gpt-5-nano", model_name = "gpt-5-nano", model_version = "2025-08-07" },
+]
+
+# Lab toggles (platform ADR-0059).
+enable_container_apps         = false
+enable_durable_task_scheduler = false

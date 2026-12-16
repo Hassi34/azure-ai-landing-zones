@@ -1,0 +1,12 @@
+{
+  "name": "${DATASOURCE_NAME}",
+  "description": "Synthetic knowledge documents in the ${CONTAINER} container. Search connects with its managed identity (ResourceId connection string, resource instance rule; ai-platform ADR-0160).",
+  "type": "azureblob",
+  "credentials": { "connectionString": "ResourceId=${DOCUMENTS_STORAGE_ID};" },
+  "container": { "name": "${CONTAINER}", "query": null },
+  "dataDeletionDetectionPolicy": {
+    "@odata.type": "#Microsoft.Azure.Search.SoftDeleteColumnDeletionDetectionPolicy",
+    "softDeleteColumnName": "is_deleted",
+    "softDeleteMarkerValue": "true"
+  }
+}

@@ -1,0 +1,25 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+*_override.tf
+*_override.tf.json
+
+# A reusable module commits no lock file; the example root does.
+/.terraform.lock.hcl
+
+# Local values
+*.tfvars
+!*.tfvars.example
+*.auto.tfvars
+*.auto.tfvars.json
+*.backend.hcl
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

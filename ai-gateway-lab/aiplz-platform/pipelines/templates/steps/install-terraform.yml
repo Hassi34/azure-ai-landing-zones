@@ -1,0 +1,17 @@
+# Install Terraform at TERRAFORM_VERSION (vg-aiplz-common), SHA-256 verified against releases.hashicorp.com, and
+# optionally tflint/checkov at the versions in pipelines/tool-versions.env. Warns when the deployed repository's
+# .terraform-version disagrees.
+parameters:
+  - name: repository # whose .terraform-version is compared (its folder under s/, steps/checkout.yml)
+    type: string
+    default: aiplz-platform
+  - name: alsoInstall
+    type: object
+    default: [] # any of: tflint, checkov
+
+steps:
+  - bash: bash "$(Pipeline.Workspace)/s/aiplz-platform/scripts/install-tools.sh" terraform ${{ join(' ', parameters.alsoInstall) }}
+    displayName: Install Terraform $(TERRAFORM_VERSION) ${{ join(' ', parameters.alsoInstall) }}
+    env:
+      TERRAFORM_VERSION: $(TERRAFORM_VERSION)
+      TERRAFORM_VERSION_FILE: $(Pipeline.Workspace)/s/${{ parameters.repository }}/.terraform-version

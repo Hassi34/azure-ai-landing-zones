@@ -1,0 +1,67 @@
+# agent-staff-assistant-cd (data.py PIPELINES, ADR-012, aiplz-platform ADR-052): per container agent build once →
+# push :<BuildId> → its digest → dev landing zone + agents by digest → each agent's smoke test in the landing zone's
+# VNet → that agent's env-dev = its digest → approval → prod with the same digests → smoke tests → env-prod. Prod runs
+# only after every dev smoke test passed in this run; an environment that is down is skipped with a warning (ADR-029).
+trigger:
+  branches:
+    include: [main]
+  paths:
+    exclude: [docs, README.md]
+pr: none
+
+resources:
+  repositories:
+    - repository: platform
+      type: git
+      name: ai-platform/aiplz-platform
+      ref: refs/heads/release/v1 # protected release branch: prod's branch check refuses a tag (ADR-047)
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  # One image per container agent of stages/build.yml's list: build, push :<BuildId>, digests (outputs images,
+  # ref_<name>_<code>, runtimeEnabled of job image, step image).
+  - template: stages/build.yml
+    parameters:
+      push: true
+      unitTests: false
+
+  - template: pipelines/templates/stages/env-gate.yml@platform
+    parameters:
+      stageName: agent_gate_dev
+      environment: dev
+      repository: agent-staff-assistant
+      identity: AGENT_STA
+      platformAlias: platform
+      dependsOn: [agent_build]
+
+  - template: stages/deploy.yml
+    parameters:
+      environment: dev
+      imageSource: build
+      imageStage: agent_build
+      smokeTest: true
+      promoteTag: true
+      gateStage: agent_gate_dev
+
+  - template: pipelines/templates/stages/env-gate.yml@platform
+    parameters:
+      stageName: agent_gate_prod
+      environment: prod
+      repository: agent-staff-assistant
+      identity: AGENT_STA
+      platformAlias: platform
+      dependsOn: [agent_dev_smoke]
+
+  # Prod gets the digest dev tested: only after dev's smoke test (and tag move) succeeded in this run.
+  - template: stages/deploy.yml
+    parameters:
+      environment: prod
+      imageSource: build
+      imageStage: agent_build
+      smokeTest: true
+      promoteTag: true
+      gateStage: agent_gate_prod
+      dependsOn: [agent_dev_smoke]
+      condition: in(dependencies.agent_dev_smoke.result, 'Succeeded', 'SucceededWithIssues')

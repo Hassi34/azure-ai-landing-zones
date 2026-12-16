@@ -1,0 +1,52 @@
+# pre-commit install  (then every commit runs these; CI runs the same checks through make)
+# Terraform hooks need TF_DATA_DIR outside OneDrive and the offline override (make offline) for the stacks.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        exclude: \.md$
+      - id: check-yaml
+      - id: check-json
+      - id: check-added-large-files
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.109.2
+    hooks:
+      - id: terraform_fmt
+      - id: terraform_tflint
+        args: ["--args=--config=__GIT_WORKING_DIR__/.tflint.hcl"]
+      - id: terraform_docs
+        files: ^(modules|stacks)/
+        args: ["--args=--config=.terraform-docs.yml"]
+      - id: terraform_checkov
+        args: ["--args=--config-file __GIT_WORKING_DIR__/.checkov.yaml"]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: check-onboarding
+        name: onboarding files (schema, folder = env, file = app, unique object IDs, deployed models)
+        entry: python3 scripts/check_onboarding.py onboarding
+        language: python
+        additional_dependencies: [PyYAML==6.0.4, jsonschema==4.26.0]
+        files: ^(onboarding/|environments/)
+        pass_filenames: false
+      - id: repo-rules
+        name: repository rules (no remote state, identical common files, module depth, policy files)
+        entry: scripts/check_repo_rules.sh
+        language: script
+        files: \.(tf|xml|tftpl)$
+        pass_filenames: false

@@ -1,0 +1,67 @@
+# Management group hierarchy, ALZ single-platform-subscription ("lite") layout (platform ADR-0029, ADR-0120, ADR-0068 canary mirror). No Local MG; no Management,
+# Connectivity, Identity or Security child groups — sub-platform sits in the Platform group.
+# IDs must match local.management_groups in ../../locals.tf (checked by the governance tests).
+name: zava_canary
+management_groups:
+  - id: zava-canary
+    display_name: Zava (canary)
+    archetypes:
+      - root_custom
+    exists: false
+    parent_id: null
+
+  - id: zava-platform-canary
+    display_name: Platform (canary)
+    archetypes:
+      - platform_custom
+    exists: false
+    parent_id: zava-canary
+
+  - id: zava-ai-platform-canary
+    display_name: AI Platform (canary)
+    archetypes:
+      - ai_platform
+    exists: false
+    parent_id: zava-platform-canary
+
+  - id: zava-landingzones-canary
+    display_name: Landing Zones (canary)
+    archetypes:
+      - landing_zones_custom
+    exists: false
+    parent_id: zava-canary
+
+  - id: zava-corp-canary
+    display_name: Corp (canary)
+    archetypes:
+      - corp_custom
+    exists: false
+    parent_id: zava-landingzones-canary
+
+  - id: zava-corp-phi-canary
+    display_name: Corp PHI (canary)
+    archetypes:
+      - corp_phi
+    exists: false
+    parent_id: zava-landingzones-canary
+
+  - id: zava-online-canary
+    display_name: Online (canary)
+    archetypes:
+      - online_custom
+    exists: false
+    parent_id: zava-landingzones-canary
+
+  - id: zava-sandbox-canary
+    display_name: Sandbox (canary)
+    archetypes:
+      - sandbox_custom
+    exists: false
+    parent_id: zava-canary
+
+  - id: zava-decommissioned-canary
+    display_name: Decommissioned (canary)
+    archetypes:
+      - decommissioned_custom
+    exists: false
+    parent_id: zava-canary

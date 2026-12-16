@@ -1,0 +1,66 @@
+# Nightly drift detection (platform ADR-0018, ADR-0119): plan every layer environment with its plan
+# identity; on drift, create or update an Azure Boards Issue "Drift: <layer>-<env>/<stack>".
+trigger: none
+pr: none
+
+schedules:
+  - cron: "0 5 * * *" # 05:00 UTC
+    displayName: Nightly drift check
+    branches:
+      include: [main]
+    always: true
+
+parameters:
+  - name: targets
+    type: object
+    default:
+      - { layer: identity, environment: prod, stack: identity, workingDirectory: identity, varFiles: [environments/prod/identity.tfvars], stateKey: terraform.tfstate }
+      - { layer: platform, environment: canary, stack: governance, workingDirectory: platform/governance, varFiles: [../environments/canary/platform.tfvars, ../environments/canary/governance.tfvars], stateKey: governance.tfstate }
+      - { layer: platform, environment: prod, stack: governance, workingDirectory: platform/governance, varFiles: [../environments/prod/platform.tfvars, ../environments/prod/governance.tfvars], stateKey: governance.tfstate }
+      - { layer: platform, environment: prod, stack: management, workingDirectory: platform/management, varFiles: [../environments/prod/platform.tfvars, ../environments/prod/management.tfvars], stateKey: management.tfstate }
+      - { layer: platform, environment: prod, stack: connectivity, workingDirectory: platform/connectivity, varFiles: [../environments/prod/platform.tfvars, ../environments/prod/connectivity.tfvars], stateKey: connectivity.tfstate }
+      - { layer: vending, environment: canary, stack: vending, workingDirectory: vending, varFiles: [environments/canary/vending.tfvars], stateKey: terraform.tfstate }
+      - { layer: vending, environment: prod, stack: vending, workingDirectory: vending, varFiles: [environments/prod/vending.tfvars], stateKey: terraform.tfstate }
+
+pool:
+  name: mdp-devops-eus2-001
+
+stages:
+  - stage: drift
+    displayName: Drift
+    jobs:
+      - ${{ each t in parameters.targets }}:
+          - job: drift_${{ t.layer }}_${{ t.environment }}_${{ t.stack }}
+            displayName: ${{ t.stack }} (${{ t.layer }}-${{ t.environment }})
+            variables:
+              - group: vg-${{ t.layer }}-${{ t.environment }}
+              - name: TF_DATA_DIR
+                value: $(Agent.TempDirectory)/tfdata
+            steps:
+              - checkout: self
+
+              - template: templates/steps/install-tools.yml
+                parameters:
+                  tools: [terraform]
+
+              - template: templates/steps/terraform-init.yml
+                parameters:
+                  workingDirectory: $(Build.SourcesDirectory)/${{ t.workingDirectory }}
+                  role: plan
+                  stateKey: ${{ t.stateKey }}
+
+              - template: templates/steps/terraform.yml
+                parameters:
+                  displayName: terraform plan (drift)
+                  workingDirectory: $(Build.SourcesDirectory)/${{ t.workingDirectory }}
+                  role: plan
+                  script: |
+                    set +e
+                    terraform plan -lock=false -detailed-exitcode -out=tfplan -var-file="${{ join('" -var-file="', t.varFiles) }}"
+                    code=$?
+                    set -e
+                    if [ "$code" -eq 1 ]; then exit 1; fi
+                    if [ "$code" -eq 0 ]; then echo "no drift"; exit 0; fi
+                    terraform show -json tfplan > tfplan.json
+                    python3 "$(Build.SourcesDirectory)/pipelines/scripts/plan_summary.py" tfplan.json summary.md "Drift: ${{ t.layer }}-${{ t.environment }}/${{ t.stack }}"
+                    python3 "$(Build.SourcesDirectory)/pipelines/scripts/drift_issue.py" "${{ t.layer }}-${{ t.environment }}/${{ t.stack }}" summary.md

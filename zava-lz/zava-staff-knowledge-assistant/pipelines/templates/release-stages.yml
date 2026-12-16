@@ -1,0 +1,161 @@
+# Release stages of one environment (ska ADR-0108, ADR-0103, ADR-0110, ADR-0111, ADR-0112, ADR-0113):
+#   outputs_ska_<env>  plan identity: terraform output -json of infra/ → artifact infra-outputs-<env>
+#   release_ska_<env>  deployment job on ska-<env> (approval on prod), apply identity:
+#                      knowledge (upload + AI Search) → agent version → evaluation gate
+# Python signs in with AzurePipelinesCredential (OIDC with the vended service connection, no secrets);
+# the embeddings contract key comes from the gateway Key Vault. Both run only on the environment's branch.
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: releaseBranch
+    type: string
+  - name: deployKnowledge
+    type: boolean
+  - name: deployAgent
+    type: boolean
+  - name: runEvaluation
+    type: boolean
+  - name: evaluationScope
+    type: string
+    values: [smoke, full]
+
+stages:
+  - stage: outputs_ska_${{ parameters.environment }}
+    displayName: Infra outputs (ska-${{ parameters.environment }})
+    condition: eq(variables['Build.SourceBranch'], '${{ parameters.releaseBranch }}')
+    variables:
+      - group: vg-ska-${{ parameters.environment }}
+      - name: TF_DATA_DIR
+        value: $(Agent.TempDirectory)/tfdata
+    jobs:
+      - job: outputs
+        displayName: terraform output
+        steps:
+          - checkout: self
+            path: s/zava-staff-knowledge-assistant
+          - checkout: zava-platform
+            path: s/zava-platform
+          - checkout: zava-ai-platform
+            path: s/zava-ai-platform
+
+          - template: pipelines/templates/steps/install-tools.yml@zava-platform
+            parameters:
+              tools: [terraform]
+              platformRoot: $(Pipeline.Workspace)/s/zava-platform
+              terraformVersionFile: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/.terraform-version
+
+          - template: pipelines/templates/steps/terraform-init.yml@zava-platform
+            parameters:
+              workingDirectory: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/infra
+              role: plan
+              stateKey: infra.tfstate
+
+          # infra/ has no sensitive outputs, so the file holds no secrets (tests/infra.tftest.hcl keeps it so).
+          - template: pipelines/templates/steps/terraform.yml@zava-platform
+            parameters:
+              displayName: terraform output -json
+              name: output
+              workingDirectory: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/infra
+              role: plan
+              script: |
+                terraform output -json > "$(Build.ArtifactStagingDirectory)/infra-outputs.json"
+                python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert 'release_settings' in d, 'infra not applied yet'; assert not any(v.get('sensitive') for v in d.values()), 'sensitive output'" "$(Build.ArtifactStagingDirectory)/infra-outputs.json"
+
+          - publish: $(Build.ArtifactStagingDirectory)/infra-outputs.json
+            artifact: infra-outputs-${{ parameters.environment }}
+            displayName: Publish infra outputs
+
+  - stage: release_ska_${{ parameters.environment }}
+    displayName: Release (ska-${{ parameters.environment }})
+    dependsOn: outputs_ska_${{ parameters.environment }}
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], '${{ parameters.releaseBranch }}'))
+    variables:
+      - group: vg-ska-${{ parameters.environment }}
+      - name: PYTHONPATH
+        value: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/common:$(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/knowledge:$(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/agent:$(Pipeline.Workspace)/s/zava-staff-knowledge-assistant/evaluation
+      - name: VENV
+        value: $(Agent.TempDirectory)/venv
+      - name: OUTPUTS
+        value: $(Pipeline.Workspace)/infra-outputs-${{ parameters.environment }}/infra-outputs.json
+      - name: AGENT_RECORD
+        value: $(Agent.TempDirectory)/agent-deployment.json
+    jobs:
+      - deployment: release
+        displayName: Knowledge, agent, evaluation
+        environment: ska-${{ parameters.environment }}
+        timeoutInMinutes: 120
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  path: s/zava-staff-knowledge-assistant
+
+                - download: current
+                  artifact: infra-outputs-${{ parameters.environment }}
+                  displayName: Download infra outputs
+
+                - bash: |
+                    set -euo pipefail
+                    python3 -c 'import sys; assert sys.version_info >= (3, 10), sys.version'
+                    python3 -m venv "$(VENV)"
+                    "$(VENV)/bin/pip" install --quiet --disable-pip-version-check -r requirements.txt
+                    "$(VENV)/bin/pip" freeze > "$(Agent.TempDirectory)/pip-freeze.txt"
+                  displayName: Python environment (requirements.txt)
+                  workingDirectory: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant
+
+                - ${{ if eq(parameters.deployKnowledge, true) }}:
+                    # The ska-search-embeddings contract key for the skillset and vectorizer (ska ADR-0107).
+                    - task: AzureKeyVault@2
+                      displayName: Read the ska-search-embeddings contract key (gateway Key Vault)
+                      inputs:
+                        azureSubscription: sc-ska-${{ parameters.environment }}-plan
+                        KeyVaultName: $(AIGW_KEY_VAULT_NAME)
+                        SecretsFilter: SKA-SEARCH-EMBEDDINGS-KEY
+                        RunAsPreJob: false
+
+                    - bash: '"$(VENV)/bin/python" -m ska_knowledge.deploy --environment ${{ parameters.environment }} --outputs "$(OUTPUTS)"'
+                      displayName: Knowledge — upload corpus, AI Search definitions, indexers, smoke query
+                      workingDirectory: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant
+                      env:
+                        SKA_SEARCH_EMBEDDINGS_KEY: $(SKA-SEARCH-EMBEDDINGS-KEY)
+                        SKA_TENANT_ID: $(ARM_TENANT_ID)
+                        SKA_CLIENT_ID: $(APPLY_CLIENT_ID)
+                        SKA_SERVICE_CONNECTION_ID: $(APPLY_SERVICE_CONNECTION_ID)
+                        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+                - ${{ if eq(parameters.deployAgent, true) }}:
+                    - bash: '"$(VENV)/bin/python" -m ska_agent.deploy --environment ${{ parameters.environment }} --outputs "$(OUTPUTS)" --record "$(AGENT_RECORD)"'
+                      displayName: Agent — create version if changed, route endpoint (Responses, A2A)
+                      workingDirectory: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant
+                      env:
+                        SKA_TENANT_ID: $(ARM_TENANT_ID)
+                        SKA_CLIENT_ID: $(APPLY_CLIENT_ID)
+                        SKA_SERVICE_CONNECTION_ID: $(APPLY_SERVICE_CONNECTION_ID)
+                        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+                - ${{ if eq(parameters.runEvaluation, true) }}:
+                    - ${{ if eq(parameters.deployAgent, false) }}:
+                        - bash: '"$(VENV)/bin/python" -m ska_agent.deploy --environment ${{ parameters.environment }} --outputs "$(OUTPUTS)" --record "$(AGENT_RECORD)" --record-current'
+                          displayName: Agent — record the deployed version (no change)
+                          workingDirectory: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant
+                          env:
+                            SKA_TENANT_ID: $(ARM_TENANT_ID)
+                            SKA_CLIENT_ID: $(APPLY_CLIENT_ID)
+                            SKA_SERVICE_CONNECTION_ID: $(APPLY_SERVICE_CONNECTION_ID)
+                            SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+                    - bash: '"$(VENV)/bin/python" -m ska_eval.run --environment ${{ parameters.environment }} --outputs "$(OUTPUTS)" --agent-record "$(AGENT_RECORD)" --scope ${{ parameters.evaluationScope }} --out-dir "$(Agent.TempDirectory)/eval-results"'
+                      displayName: Evaluation gate (${{ parameters.evaluationScope }})
+                      workingDirectory: $(Pipeline.Workspace)/s/zava-staff-knowledge-assistant
+                      env:
+                        SKA_TENANT_ID: $(ARM_TENANT_ID)
+                        SKA_CLIENT_ID: $(APPLY_CLIENT_ID)
+                        SKA_SERVICE_CONNECTION_ID: $(APPLY_SERVICE_CONNECTION_ID)
+                        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+                    - publish: $(Agent.TempDirectory)/eval-results
+                      artifact: eval-results-${{ parameters.environment }}-$(System.JobAttempt)
+                      displayName: Publish evaluation results
+                      condition: succeededOrFailed()

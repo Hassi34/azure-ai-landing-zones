@@ -1,0 +1,37 @@
+{
+  "type": "Microsoft.Authorization/policyAssignments",
+  "apiVersion": "2024-04-01",
+  "name": "Enforce-PHI-Tag",
+  "location": "${default_location}",
+  "dependsOn": [],
+  "properties": {
+    "description": "Subscriptions and resource groups in Corp-PHI are classified PHI (platform ADR-0076).",
+    "displayName": "Require DataClassification = PHI",
+    "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Require-TagValue-Sub-Rg",
+    "enforcementMode": "Default",
+    "nonComplianceMessages": [
+      {
+        "message": "Require DataClassification = PHI {enforcementMode} be met."
+      }
+    ],
+    "scope": "/providers/Microsoft.Management/managementGroups/placeholder",
+    "notScopes": [],
+    "parameters": {
+      "tagName": {
+        "value": "DataClassification"
+      },
+      "tagValue": {
+        "value": "PHI"
+      },
+      "excludedResourceGroupNamePatterns": {
+        "value": [
+          "NetworkWatcherRG",
+          "DefaultResourceGroup-*",
+          "ME_*",
+          "MC_*",
+          "AzureBackupRG*"
+        ]
+      }
+    }
+  }
+}

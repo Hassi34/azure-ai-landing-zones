@@ -1,0 +1,89 @@
+# agent-staff-assistant-up (ADR-047, ADR-029, ADR-025): bring the staff assistant's runtime up in one environment,
+# from the team's own project. lab-up (project ai-platform), which knows no agent, triggers it once its
+# lab_prove_<env> stage has proved the gateway up, configured (onboarding applied) and exposed as its switch says:
+#   gate (lab-state must be up) → image behind env-<env> (prod falls back to env-dev, ADR-012) → landing zone + app by
+#   that digest (prod waits for its approval) → smoke test in the app VNet.
+# environment: auto (the default, so also every triggered run) compiles both chains and lets the triggering pipeline
+# resource choose at run time: labUpProd → prod; labUpDev or a manual run → dev. dev or prod compiles only that chain.
+trigger: none
+pr: none
+
+parameters:
+  - name: environment
+    displayName: Environment (auto = the one lab-up brought up; dev when run by hand)
+    type: string
+    default: auto
+    values: [auto, dev, prod]
+
+resources:
+  repositories:
+    - repository: platform
+      type: git
+      name: ai-platform/aiplz-platform
+      ref: refs/heads/release/v1 # protected release branch: prod's branch check refuses a tag (ADR-047)
+  # lab-up lives in another project (`project`, Learn "Configure pipeline triggers"), in the folder \aiplz-platform,
+  # which `source` must then include. One resource per environment, each with a stage filter: the run starts as soon
+  # as that stage succeeded, and Resources.TriggeringAlias names the resource that started it (Learn,
+  # "resources.pipelines.pipeline", Pipeline resource metadata as predefined variables). That variable exists only
+  # at run time, so the choice is a stage condition (env-gate's `condition`), not a ${{ if }}.
+  # No job downloads lab-up's artifacts: the only deployment job (templates/jobs/terraform-apply.yml) names its one
+  # download, which replaces the automatic download of every pipeline resource's artifacts (Learn, "Deployment
+  # jobs", deploy hook).
+  # verify on the first deployment: both resources may name the same source; a lab-up of dev starts exactly one run
+  # (labUpDev).
+  pipelines:
+    - pipeline: labUpDev
+      project: ai-platform
+      source: '\aiplz-platform\lab-up'
+      trigger:
+        branches:
+          include: [main]
+        stages: [lab_prove_dev]
+    - pipeline: labUpProd
+      project: ai-platform
+      source: '\aiplz-platform\lab-up'
+      trigger:
+        branches:
+          include: [main]
+        stages: [lab_prove_prod]
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  # Independent chains: in auto mode exactly one of them passes its gate's condition.
+  - ${{ if in(parameters.environment, 'auto', 'dev') }}:
+      - template: pipelines/templates/stages/env-gate.yml@platform
+        parameters:
+          stageName: agent_gate_dev
+          environment: dev
+          repository: agent-staff-assistant
+          identity: AGENT_STA
+          platformAlias: platform
+          ${{ if eq(parameters.environment, 'auto') }}:
+            condition: ne(variables['Resources.TriggeringAlias'], 'labUpProd')
+
+      - template: stages/deploy.yml
+        parameters:
+          environment: dev
+          imageSource: envTag
+          smokeTest: true
+          gateStage: agent_gate_dev
+
+  - ${{ if in(parameters.environment, 'auto', 'prod') }}:
+      - template: pipelines/templates/stages/env-gate.yml@platform
+        parameters:
+          stageName: agent_gate_prod
+          environment: prod
+          repository: agent-staff-assistant
+          identity: AGENT_STA
+          platformAlias: platform
+          ${{ if eq(parameters.environment, 'auto') }}:
+            condition: eq(variables['Resources.TriggeringAlias'], 'labUpProd')
+
+      - template: stages/deploy.yml
+        parameters:
+          environment: prod
+          imageSource: envTag
+          smokeTest: true
+          gateStage: agent_gate_prod

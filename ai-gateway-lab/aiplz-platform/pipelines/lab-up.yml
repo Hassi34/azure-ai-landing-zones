@@ -1,0 +1,102 @@
+# lab-up (data.py PIPELINES, ADR-025, ADR-029, ADR-047): bring one environment up from the latest main of the
+# platform project's two repositories, in dependency order:
+#   lab-state=up (first) → platform (pass 1 + pass 2) → gateway-config (landing-zone attachments, agent onboarding,
+#   APIs; the landing zones' VNets and the agents' identities survive lab-down) → T2 + T9 from outside
+#   (lab_prove_<env>).
+# The agent workloads come up in their own projects: each workload project's <repo>-up has a pipeline resource on this
+# pipeline and is triggered by this run's lab_prove_<env> stage (images behind env-<env>, landing zone + agents, smoke
+# tests).
+# Prod stages wait for their environments' approvals; dev has none.
+# platformOnly: the first build (guide 2.5) marks the environment up and applies only the platform; the
+# gateway-config and agent CD pipelines then run one by one (2.6, 2.7), and no agent is triggered.
+trigger: none
+pr: none
+
+parameters:
+  - name: environment
+    displayName: Environment
+    type: string
+    values: [dev, prod]
+  - name: platformOnly
+    displayName: Platform only (first build, guide 2.5)
+    type: boolean
+    default: false
+
+resources:
+  repositories:
+    # aiplz-platform again under the alias the other repositories' templates use (@platform); this pipeline checks
+    # it out as self.
+    - repository: platform
+      type: git
+      name: ai-platform/aiplz-platform
+      ref: refs/heads/main
+    - repository: gwcfg
+      type: git
+      name: ai-platform/aiplz-gateway-config
+      ref: refs/heads/main
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: lab_up_${{ parameters.environment }}
+    displayName: lab-state = up (${{ parameters.environment }})
+    dependsOn: []
+    jobs:
+      - template: templates/jobs/lab-state.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          state: up
+          platformAlias: self
+
+  - template: stages/deploy.yml
+    parameters:
+      environment: ${{ parameters.environment }}
+      dependsOn:
+        - lab_up_${{ parameters.environment }}
+
+  - ${{ if eq(parameters.platformOnly, false) }}:
+      - template: pipelines/stages/deploy.yml@gwcfg
+        parameters:
+          environment: ${{ parameters.environment }}
+          gwcfgAlias: gwcfg
+          platformAlias: self
+          dependsOn:
+            - plan_platform_${{ parameters.environment }}_gateway
+            - apply_platform_${{ parameters.environment }}_gateway
+
+      # Proves the gateway's public access matches its switch and the private API refuses the internet (ADR-050), and is
+      # the agents' signal: their <repo>-up pipelines trigger on this stage's success (stage filter). failed() covers
+      # the whole dependency graph (Learn, Expressions, "failed"), so a failed platform or gateway-config stage skips it
+      # and no agent deploys against a half-built gateway; stages skipped for having no changes do not.
+      - stage: lab_prove_${{ parameters.environment }}
+        displayName: T2 + T9 from outside (${{ parameters.environment }})
+        dependsOn:
+          - plan_platform_${{ parameters.environment }}_gateway
+          - apply_platform_${{ parameters.environment }}_gateway
+          - plan_gwcfg_${{ parameters.environment }}_landing_zone_orphans
+          - apply_gwcfg_${{ parameters.environment }}_landing_zone_orphans
+        condition: and(not(failed()), not(canceled()))
+        jobs:
+          - job: outside
+            displayName: The private API refuses the internet
+            timeoutInMinutes: 10
+            variables:
+              - group: vg-aiplz-common
+              - group: vg-aiplz-${{ parameters.environment }}
+            steps:
+              - template: templates/steps/checkout.yml
+                parameters:
+                  platformAlias: self
+              - template: templates/steps/azure-cli.yml
+                parameters:
+                  displayName: T9 public access matches foundry_agents_enabled
+                  serviceConnection: sc-aiplz-platform-${{ parameters.environment }}-plan
+                  identity: PLATFORM_PLAN
+                  script: >-
+                    python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/t9_gateway_public_access.py"
+                    --suffix "$(NAME_SUFFIX)" --environment ${{ parameters.environment }} --location "$(LOCATION)" --require-up
+              - bash: >-
+                  python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/t2_public_refused.py"
+                  --suffix "$(NAME_SUFFIX)" --environment ${{ parameters.environment }} --location "$(LOCATION)" --require-up
+                displayName: T2 the internet gets nothing without a gateway key

@@ -1,0 +1,54 @@
+# lab-down (data.py PIPELINES, ADR-025, ADR-028, ADR-029, ADR-047): take environments down, nightly at 02:00 UTC for
+# both, or by hand. Per environment, in reverse order: gateway-config destroyed (apis first, then every onboarding
+# state) → platform gateway destroyed → lab-state=down last (a failed teardown stays up, so the next nightly run
+# retries). An environment that is already down is skipped in about a minute unless `force`.
+# The agents are not here: each agent project's <repo>-down turns its runtime off at 01:30 UTC, before this run (its
+# VNet and identities stay, so the onboarding states rebuild on the next lab-up).
+# Every job is a plain job with an apply connection: nothing waits for an approval.
+trigger: none
+pr: none
+
+schedules:
+  - cron: "0 2 * * *"
+    displayName: Nightly lab-down (both environments)
+    branches:
+      include: [main]
+    always: true # run even when main has not changed (otherwise Azure DevOps skips the schedule)
+
+parameters:
+  - name: environment
+    displayName: Environment
+    type: string
+    default: both
+    values: [both, dev, prod]
+  - name: force
+    displayName: Tear down even if lab-state says down
+    type: boolean
+    default: false
+
+resources:
+  repositories:
+    - repository: platform
+      type: git
+      name: ai-platform/aiplz-platform
+      ref: refs/heads/main
+    - repository: gwcfg
+      type: git
+      name: ai-platform/aiplz-gateway-config
+      ref: refs/heads/main
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  # Independent chains: a failure in one environment does not stop the other's teardown.
+  - ${{ if in(parameters.environment, 'both', 'dev') }}:
+      - template: stages/lab-down-env.yml
+        parameters:
+          environment: dev
+          force: ${{ parameters.force }}
+  - ${{ if in(parameters.environment, 'both', 'prod') }}:
+      - template: stages/lab-down-env.yml
+        parameters:
+          environment: prod
+          force: ${{ parameters.force }}

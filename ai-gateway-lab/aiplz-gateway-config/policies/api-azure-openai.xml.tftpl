@@ -1,0 +1,123 @@
+<!--
+    API policy of ${api_name} (/${api_path}), rendered by aiplz-gateway-config/stacks/apis from
+    policies/api-azure-openai.xml.tftpl. Edit the template and open a pull request; never edit it in the portal.
+    Two entrances share this template and every fragment (ADR-050): azure-openai at /openai, the private entrance for
+    apps in agent landing zones, and azure-openai-foundry at /foundry/openai, the public, token-and-key entrance for
+    Foundry projects, whose prompt agents call from Microsoft's managed agent inference plane, not from a VNet.
+    This one is the ${entrance} entrance: aiplz-entrance says so to the fragments, the traces and the token metrics.
+    Before any of it, APIM itself refuses a call without a valid gateway key (a subscription key, header api-key) of a
+    product linked to this API: 401 subscription_key_missing or subscription_key_invalid in on-error (ADR-053).
+    Order (guide page 05, ADR-048): %{ if entrance == "private" }0 private sources only, %{ endif }1 token, 2 caller registry (the app's fragment
+    also refuses a key that is not the app's own and models outside its list, and runs 3, its token limit), the PII
+    step (personal data masked before anything else reads the text), 4 content safety on the masked text, the gateway
+    key removed, 5-6 managed identity and backend, 7 token metrics; outbound the masked completion trace, then the restore, then 8 headers; on-error 8 uniform errors.
+    Raw bodies are never logged (the diagnostic logs no bodies); the masked prompt and completion reach App Insights
+    only through the trace policy (source aiplz-content), with the app, model, operation, entrance and entity counts.%{ if usage_enabled }
+    Usage pipeline on (aiplz-platform ADR-051): every authenticated request also leaves one usage event
+    (aiplz-usage-event) at the end of outbound and on-error and before each refusal; aiplz-backend-start and -end time
+    the backend call.%{ endif }
+-->
+<policies>
+    <inbound>
+        <base />
+        <set-variable name="aiplz-entrance" value="${entrance}" />
+        <!-- The subscription and product of the gateway key APIM accepted (ADR-053), by their IDs' last segment: the
+             app fragment checks the subscription is the caller's own, the usage event records both. Never the key. -->
+        <set-variable name="aiplz-subscription" value="@{
+            var id = context.Subscription == null ? "" : (context.Subscription.Id ?? "");
+            return id.Substring(id.LastIndexOf('/') + 1);
+        }" />
+        <set-variable name="aiplz-product" value="@{
+            var id = context.Product == null ? "" : (context.Product.Id ?? "");
+            return id.Substring(id.LastIndexOf('/') + 1);
+        }" />
+%{ if entrance == "private" ~}
+        <!-- 0. Private sources only (ADR-050): the gateway also has a public entrance for Foundry, so this API proves
+             each call came from the platform's network: through the private endpoint, or from ${join(", ", private_source_ranges)}.
+             Either alone is proof (an internet address is never inside those ranges); answering 403 before the token
+             is read keeps the internet out even with a valid token.
+             verify on the first deployment: calls through the private endpoint show the app's private address in
+             context.Request.IpAddress or a PrivateEndpointConnection (T1, T2). -->
+        <set-variable name="aiplz-private-source" value="@{
+            if (context.Request.PrivateEndpointConnection != null) { return true; }
+            System.Net.IPAddress address;
+            if (!System.Net.IPAddress.TryParse(context.Request.IpAddress ?? "", out address)) { return false; }
+            var bytes = address.GetAddressBytes();
+            if (bytes.Length == 16) {
+                for (int i = 0; i < 10; i++) { if (bytes[i] != 0) { return false; } }
+                if (bytes[10] != 255 || bytes[11] != 255) { return false; }
+                bytes = new byte[] { bytes[12], bytes[13], bytes[14], bytes[15] };
+            }
+            if (bytes.Length != 4) { return false; }
+            long value = ((long)bytes[0] << 24) | ((long)bytes[1] << 16) | ((long)bytes[2] << 8) | (long)bytes[3];
+            return ${join(" || ", [for r in private_ranges : "(value >= ${r.from} && value <= ${r.to})"])};
+        }" />
+        <choose>
+            <when condition="@(!context.Variables.GetValueOrDefault<bool>("aiplz-private-source", false))">
+                <return-response>
+                    <set-status code="403" reason="Forbidden" />
+                    <set-header name="Content-Type" exists-action="override">
+                        <value>application/json</value>
+                    </set-header>
+                    <set-body>{"error": {"code": "private_access_only", "message": "This API accepts calls from the platform's private network only."}}</set-body>
+                </return-response>
+            </when>
+        </choose>
+%{ endif ~}
+        <include-fragment fragment-id="aiplz-validate-token" />
+        ${indent(8, registry)}
+        <!-- Only callers onboarded for this entrance (onboarding kind ${caller_kind}) get in: each app fragment matches its
+             own entrance only, and this check refuses everything else. -->
+        <choose>
+            <when condition="@(!context.Variables.ContainsKey("caller-app") || context.Variables.GetValueOrDefault<string>("caller-kind", "") != "${caller_kind}")">
+%{ if usage_enabled ~}
+                <set-variable name="aiplz-usage-refusal" value="caller_not_onboarded" />
+                <set-variable name="aiplz-usage-status" value="@(403)" />
+                <include-fragment fragment-id="aiplz-usage-event" />
+%{ endif ~}
+                <return-response>
+                    <set-status code="403" reason="Forbidden" />
+                    <set-header name="Content-Type" exists-action="override">
+                        <value>application/json</value>
+                    </set-header>
+                    <set-body>{"error": {"code": "caller_not_onboarded", "message": "This identity is not allowed to call the gateway."}}</set-body>
+                </return-response>
+            </when>
+        </choose>
+        <include-fragment fragment-id="aiplz-pii-anonymize" />
+        <include-fragment fragment-id="aiplz-content-safety" />
+        <!-- The gateway key stays at the gateway: APIM passes it to the backend by default (ADR-053). -->
+        <set-header name="${key_header}" exists-action="delete" />
+        <set-query-parameter name="${key_header}" exists-action="delete" />
+        <set-variable name="aiplz-stage" value="backend" />
+        <!-- The backend carries APIM's managed identity credentials: APIM sends its own token for
+             https://cognitiveservices.azure.com, never the caller's (no keys anywhere, ADR-008). -->
+        <set-backend-service backend-id="${openai_backend_id}" />
+        <include-fragment fragment-id="aiplz-token-metrics" />
+%{ if usage_enabled ~}
+        <set-variable name="aiplz-backend-start" value="@(DateTime.UtcNow.Ticks)" />
+%{ endif ~}
+    </inbound>
+    <backend>
+        <base />
+    </backend>
+    <outbound>
+        <base />
+%{ if usage_enabled ~}
+        <set-variable name="aiplz-backend-end" value="@(DateTime.UtcNow.Ticks)" />
+%{ endif ~}
+        <include-fragment fragment-id="aiplz-pii-restore" />
+        <include-fragment fragment-id="aiplz-strip-headers" />
+%{ if usage_enabled ~}
+        <include-fragment fragment-id="aiplz-usage-event" />
+%{ endif ~}
+    </outbound>
+    <on-error>
+        <base />
+        <include-fragment fragment-id="aiplz-errors" />
+        <include-fragment fragment-id="aiplz-strip-headers" />
+%{ if usage_enabled ~}
+        <include-fragment fragment-id="aiplz-usage-event" />
+%{ endif ~}
+    </on-error>
+</policies>

@@ -1,0 +1,4 @@
+*
+!requirements.txt
+!portal_api/
+**/__pycache__

@@ -1,0 +1,51 @@
+# Agent portal backend spokes (owner: AI-Platform-Ops). Container Apps platform dependencies, Entra, the
+# environment's registry, Azure Resource Manager (API Center catalogue) and the gateway spoke (portal ADR-0101,
+# ADR-0103, ADR-0105, ADR-0109; zava-agent-portal/docs/handover-to-platform.md §4.1). Cosmos DB is a private
+# endpoint in the same spoke and the hub AMPLS is reached over the peering: no rules for them.
+# Sources and destinations use the pool aliases until vending has allocated the portal and gateway /22s; then
+# narrow them to those ranges (README: "narrow a rule to a spoke's /22").
+name: rcg-portal
+priority: 500
+application_rule_collections:
+  - name: arc-portal
+    priority: 100
+    action: Allow
+    rules:
+      - name: entra-id
+        source_addresses: ["@nonprod", "@prod"]
+        destination_fqdns: ["login.microsoftonline.com", "*.login.microsoftonline.com", "*.login.microsoft.com", "graph.microsoft.com", "*.identity.azure.net"]
+        protocols: [{ type: Https, port: 443 }]
+      - name: container-apps-platform
+        source_addresses: ["@nonprod", "@prod"]
+        destination_fqdns: ["mcr.microsoft.com", "*.data.mcr.microsoft.com"]
+        protocols: [{ type: Https, port: 443 }]
+      - name: container-registry
+        # Basic registries keep layers in Microsoft-managed storage; narrow to crportal<env>eus2<sfx>.azurecr.io and
+        # the blob host seen in the firewall logs after the first pull.
+        source_addresses: ["@nonprod", "@prod"]
+        destination_fqdns: ["*.azurecr.io", "*.blob.core.windows.net"]
+        protocols: [{ type: Https, port: 443 }]
+      - name: azure-resource-manager
+        source_addresses: ["@nonprod", "@prod"]
+        destination_fqdns: ["management.azure.com"]
+        protocols: [{ type: Https, port: 443 }]
+network_rule_collections:
+  - name: nrc-portal
+    priority: 200
+    action: Allow
+    rules:
+      - name: gateway-dev # internal APIM and the gateway Key Vault's private endpoint (narrow to portal-dev → aigw-dev)
+        source_addresses: ["@nonprod"]
+        destination_addresses: ["@nonprod"]
+        destination_ports: ["443"]
+        protocols: [TCP]
+      - name: gateway-prod # narrow to portal-prod → aigw-prod
+        source_addresses: ["@prod"]
+        destination_addresses: ["@prod"]
+        destination_ports: ["443"]
+        protocols: [TCP]
+      - name: container-apps-service-tags
+        source_addresses: ["@nonprod", "@prod"]
+        destination_addresses: ["AzureActiveDirectory", "MicrosoftContainerRegistry", "AzureFrontDoor.FirstParty"]
+        destination_ports: ["443"]
+        protocols: [TCP]

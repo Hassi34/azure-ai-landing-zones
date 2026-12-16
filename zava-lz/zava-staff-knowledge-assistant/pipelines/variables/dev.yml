@@ -1,0 +1,8 @@
+# Non-secret values for the ska dev environment (ska ADR-0102). Secrets never go here.
+variables:
+  # Gateway Key Vault that holds the access contract keys: kv-aigw-dev-eus2-<sfx>, where <sfx> is the naming
+  # module's suffix seeded with the sub-aigw-dev subscription ID (gateway-names).
+  # TODO(owner): replace xxxx after the first gateway apply (same <sfx> as apim-aigw-dev-eus2-<sfx> in
+  # infra/environments/dev/infra.tfvars).
+  - name: AIGW_KEY_VAULT_NAME
+    value: kv-aigw-dev-eus2-xxxx

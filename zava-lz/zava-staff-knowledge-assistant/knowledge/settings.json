@@ -1,0 +1,43 @@
+{
+  "$comment": "Knowledge settings (ska ADR-0105, ADR-0107, ADR-0108, ADR-0109, ADR-0120, ADR-0121). vectorisation: gateway (integrated vectorisation through the AI gateway) or none (keyword + semantic ranker only, while AI Search cannot reach the gateway: ADR-0120). embedding.auth: custom_web_api (custom Web API skill + vectorizer → the gateway's search-embeddings adapter, contract key + gateway token: ADR-0121), or the native skill's api_key / managed_identity (one credential only: ADR-0107). Infrastructure values (Search, storage, gateway endpoint) come from infra's release_settings output; secrets from pipeline variables. `environments` overrides the defaults per environment.",
+  "search_api_version": "2026-08-01-preview",
+  "vectorisation": "none",
+  "embedding": {
+    "deployment": "text-embedding-3-small",
+    "model": "text-embedding-3-small",
+    "dimensions": 1536,
+    "auth": "custom_web_api",
+    "api_key_env": "SKA_SEARCH_EMBEDDINGS_KEY",
+    "adapter_path": "search-embeddings",
+    "api_version": "2024-10-21",
+    "batch_size": 16,
+    "degree_of_parallelism": 2
+  },
+  "chunking": { "size": 2000, "overlap": 200 },
+  "blob": {
+    "index_name": "ska-knowledge",
+    "skillset_name": "ska-knowledge-skillset",
+    "datasource_prefix": "ska-blob-",
+    "indexer_prefix": "ska-blob-"
+  },
+  "sharepoint": {
+    "enabled": false,
+    "index_name": "ska-sharepoint",
+    "skillset_name": "ska-sharepoint-skillset",
+    "datasource_prefix": "ska-spo-",
+    "indexer_prefix": "ska-spo-",
+    "tenant_id": "<tenant-id>",
+    "app_client_id": "<client id of app-ska-spo-indexer-<env> (zava-platform/identity)>",
+    "search_identity_app_id": "<application (client) ID of the srch-ska-<env>-eus2-<sfx> system-assigned identity>",
+    "sites": [
+      { "key": "allstaff", "url": "https://<tenant>.sharepoint.com/sites/ska-all-staff" },
+      { "key": "nursinglead", "url": "https://<tenant>.sharepoint.com/sites/ska-nursing-leadership" }
+    ]
+  },
+  "indexer_timeout_minutes": 20,
+  "smoke_query": { "text": "How long should I rub alcohol hand rub on my hands?", "expect_doc_id": "POL-001" },
+  "environments": {
+    "dev": {},
+    "prod": {}
+  }
+}

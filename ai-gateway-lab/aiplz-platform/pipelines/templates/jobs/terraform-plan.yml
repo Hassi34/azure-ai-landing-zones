@@ -1,0 +1,101 @@
+# Plan job (ADR-033): the read-only plan identity plans with -lock=false and -detailed-exitcode, the saved plan(s)
+# and a summary are published as the artifact <artifactName>, and the step output hasChanges is set:
+#   dependencies.<stage>.outputs['plan.plan.hasChanges']
+parameters:
+  - name: environment # identities and variable group of this environment
+    type: string
+    values: [dev, prod]
+  - name: repository
+    type: string # aiplz-platform, aiplz-gateway-config or agent-<name> (checked in steps/checkout.yml)
+  - name: repositoryAlias
+    type: string
+    default: self
+    values: [self, platform, gwcfg]
+  - name: platformAlias
+    type: string
+    values: [self, platform]
+  - name: identity
+    type: string # PLATFORM, GWCFG or AGENT_<CODE> (checked in steps/azure-cli.yml)
+  - name: displayName
+    type: string
+  - name: root # Terraform root, relative to the repository root
+    type: string
+  - name: varFiles # relative to the repository root, in order
+    type: object
+    default: []
+  - name: stateContainer
+    type: string
+  - name: stateKey # may contain {name} when instances is not single
+    type: string
+  - name: instances # single | files:<glob> | orphans:<glob> | states:<glob> (scripts/terraform_stack.py)
+    type: string
+    default: single
+  - name: instanceVariable
+    type: string
+    default: ""
+  - name: destroy # plan a destroy
+    type: boolean
+    default: false
+  - name: fetchDepth
+    type: number
+    default: 1
+  - name: gitAuth # the root fetches git:: module sources from aiplz-platform
+    type: boolean
+    default: false
+  - name: artifactName
+    type: string
+  - name: env # extra environment, e.g. TF_VAR_gateway_config_principal_id
+    type: object
+    default: {}
+  - name: variables # extra job variables (name: value), e.g. runtime expressions mapping another stage's outputs
+    type: object
+    default: {}
+
+jobs:
+  - job: plan
+    displayName: ${{ parameters.displayName }}
+    timeoutInMinutes: 60
+    variables:
+      - group: vg-aiplz-common
+      - group: vg-aiplz-${{ parameters.environment }}
+      - name: TF_PLUGIN_CACHE_DIR
+        value: $(Agent.TempDirectory)/tf-plugin-cache
+      - ${{ each v in parameters.variables }}:
+          - name: ${{ v.key }}
+            value: ${{ v.value }}
+    steps:
+      - template: ../steps/checkout.yml
+        parameters:
+          platformAlias: ${{ parameters.platformAlias }}
+          repository: ${{ parameters.repository }}
+          repositoryAlias: ${{ parameters.repositoryAlias }}
+          fetchDepth: ${{ parameters.fetchDepth }}
+      - template: ../steps/install-terraform.yml
+        parameters:
+          repository: ${{ parameters.repository }}
+      - ${{ if eq(parameters.gitAuth, true) }}:
+          - template: ../steps/git-auth.yml
+      - template: ../steps/azure-cli.yml
+        parameters:
+          name: plan
+          displayName: terraform plan (sc-${{ parameters.repository }}-${{ parameters.environment }}-plan)
+          serviceConnection: sc-${{ parameters.repository }}-${{ parameters.environment }}-plan
+          identity: ${{ parameters.identity }}_PLAN
+          terraformVariables: true
+          env: ${{ parameters.env }}
+          script: >-
+            python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/terraform_stack.py" plan
+            --chdir "$(Pipeline.Workspace)/s/${{ parameters.repository }}/${{ parameters.root }}"
+            --repository-root "$(Pipeline.Workspace)/s/${{ parameters.repository }}"
+            --tenant-id "$(TENANT_ID)" --subscription-id "$(SUBSCRIPTION_ID)"
+            --state-resource-group "$(STATE_RESOURCE_GROUP)" --state-account "$(STATE_STORAGE_ACCOUNT)"
+            --state-container "${{ parameters.stateContainer }}" --state-key "${{ parameters.stateKey }}"
+            --var-file "${{ join(',', parameters.varFiles) }}"
+            --instances "${{ parameters.instances }}" --instance-variable "${{ parameters.instanceVariable }}"
+            --plan-dir "$(Pipeline.Workspace)/plans/${{ parameters.artifactName }}"
+            --data-dir "$(Agent.TempDirectory)/tfdata"
+            --title "${{ parameters.displayName }}"
+            ${{ replace(replace(lower(parameters.destroy), 'true', '--destroy'), 'false', '') }}
+      - publish: $(Pipeline.Workspace)/plans/${{ parameters.artifactName }}
+        artifact: ${{ parameters.artifactName }}
+        displayName: Publish the saved plan

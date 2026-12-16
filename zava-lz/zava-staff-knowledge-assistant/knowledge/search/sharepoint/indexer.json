@@ -1,0 +1,20 @@
+{
+  "name": "${INDEXER_NAME}",
+  "description": "Indexes ${SITE_URL} with permissions into ${INDEX_NAME}. Every two hours: item-level permission changes are picked up on each run; parent-scope changes need POST /indexers/{name}/resync with options [permissions].",
+  "dataSourceName": "${DATASOURCE_NAME}",
+  "targetIndexName": "${INDEX_NAME}",
+  "skillsetName": "${SKILLSET_NAME}",
+  "schedule": { "interval": "PT2H" },
+  "parameters": {
+    "maxFailedItems": 5,
+    "maxFailedItemsPerBatch": 5,
+    "configuration": {
+      "dataToExtract": "contentAndMetadata",
+      "indexedFileNameExtensions": ".docx, .pdf, .md, .txt",
+      "excludedFileNameExtensions": ".png, .jpg, .jpeg, .gif",
+      "failOnUnsupportedContentType": false,
+      "failOnUnprocessableDocument": false
+    }
+  },
+  "fieldMappings": []
+}

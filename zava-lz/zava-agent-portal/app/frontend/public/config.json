@@ -1,0 +1,8 @@
+{
+  "tenantId": "",
+  "clientId": "",
+  "apiScope": "",
+  "apiBaseUrl": "/api",
+  "tokenHeader": "X-Portal-Authorization",
+  "mockApi": false
+}

@@ -1,0 +1,9 @@
+# The build context is the repository root (app/Dockerfile). Allow-list: send only what the image needs, so infra
+# files, pipeline definitions, local state and editor files never reach the build.
+*
+!app/requirements.txt
+!app/staff_assistant/
+!app/data/
+!tests/smoke/
+**/__pycache__
+**/*.py[cod]

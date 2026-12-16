@@ -1,0 +1,933 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup guide — first build, step by step — Zava</title>
+<style>/* Zava diagrams — shared styles. Azure architecture-centre look: white canvas, Azure blue accents,
+   dashed boundaries for management groups / resource groups, solid for subscriptions, green for networks. */
+:root {
+  --bg: #f6f8fb;
+  --canvas: #ffffff;
+  --ink: #1b1f24;
+  --ink-2: #4a5563;
+  --ink-3: #7a8594;
+  --line: #c9d1db;
+  --azure: #0078d4;
+  --azure-2: #50a7e8;
+  --azure-soft: #e8f3fc;
+  --mg: #6b7a8f;
+  --mg-soft: #f3f5f8;
+  --sub: #b8860b;
+  --sub-soft: #fffaf0;
+  --rg: #8a94a3;
+  --rg-soft: #fafbfc;
+  --vnet: #2f8f4e;
+  --vnet-soft: #eef8f1;
+  --snet: #57a773;
+  --snet-soft: #f7fcf8;
+  --zone: #8a5cd1;
+  --zone-soft: #f6f1fd;
+  --red: #d13438;
+  --amber: #c27a00;
+  --green: #107c10;
+  --purple: #8661c5;
+  --teal: #038387;
+  --flow-data: #0078d4;
+  --flow-dns: #8661c5;
+  --flow-log: #c27a00;
+  --flow-mgmt: #6b7a8f;
+  --flow-egress: #d13438;
+  --flow-peer: #2f8f4e;
+  --flow-id: #038387;
+  --panel: #ffffff;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .10);
+  --mono: "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1419; --canvas: #161c23; --ink: #e6edf3; --ink-2: #b3bdc8; --ink-3: #8b96a3; --line: #334050;
+    --azure-soft: #10273b; --mg-soft: #1b222b; --sub-soft: #2a2414; --rg-soft: #1a2029; --vnet-soft: #12261a;
+    --snet-soft: #152a1d; --zone-soft: #221a33; --panel: #161c23; --shadow: none;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1419; --canvas: #161c23; --ink: #e6edf3; --ink-2: #b3bdc8; --ink-3: #8b96a3; --line: #334050;
+  --azure-soft: #10273b; --mg-soft: #1b222b; --sub-soft: #2a2414; --rg-soft: #1a2029; --vnet-soft: #12261a;
+  --snet-soft: #152a1d; --zone-soft: #221a33; --panel: #161c23; --shadow: none;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 14px; }
+a { color: var(--azure); }
+
+header.top {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 14px 20px; background: var(--canvas); border-bottom: 1px solid var(--line);
+}
+header.top .crumb { font-size: 12px; color: var(--ink-3); }
+header.top .crumb a { color: var(--ink-3); text-decoration: none; }
+header.top h1 { font-size: 18px; margin: 2px 0 0; font-weight: 600; }
+header.top p.sub { margin: 2px 0 0; color: var(--ink-2); font-size: 13px; max-width: 900px; }
+header.top .spacer { flex: 1; }
+.toolbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.toolbar button, .toolbar label {
+  font: inherit; font-size: 12px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink);
+  padding: 5px 10px; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+}
+.toolbar button:hover { border-color: var(--azure); }
+.toolbar button.on { background: var(--azure); border-color: var(--azure); color: #fff; }
+.toolbar input[type=range] { width: 80px; }
+
+main.layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 0; min-height: calc(100vh - 70px); }
+@media (max-width: 1000px) { main.layout { grid-template-columns: 1fr; } }
+
+.stage { overflow: auto; padding: 16px; }
+.stage svg.dg { display: block; width: 100%; height: auto; background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); }
+.stage.actual svg.dg { width: auto; max-width: none; }
+
+aside.panel { border-left: 1px solid var(--line); background: var(--panel); padding: 14px 16px; overflow: auto; max-height: calc(100vh - 70px); position: sticky; top: 0; }
+@media (max-width: 1000px) { aside.panel { border-left: 0; border-top: 1px solid var(--line); max-height: none; position: static; } }
+aside.panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 14px 0 8px; font-weight: 600; }
+aside.panel h2:first-child { margin-top: 0; }
+.details { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; background: var(--canvas); min-height: 80px; }
+.details .d-title { font-weight: 600; font-size: 14px; margin-bottom: 2px; }
+.details .d-kind { font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
+.details table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.details td { padding: 3px 0; vertical-align: top; border-top: 1px solid var(--line); }
+.details td:first-child { color: var(--ink-3); width: 38%; padding-right: 8px; }
+.details td:last-child { font-family: var(--mono); font-size: 11.5px; word-break: break-word; }
+.details .hint { color: var(--ink-3); font-size: 12px; }
+
+ol.steps { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+ol.steps li { counter-increment: s; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px 8px 36px; margin-bottom: 6px; cursor: pointer; position: relative; font-size: 12.5px; line-height: 1.4; background: var(--canvas); }
+ol.steps li::before { content: counter(s); position: absolute; left: 10px; top: 8px; width: 18px; height: 18px; border-radius: 50%; background: var(--mg-soft); color: var(--ink-2); font-size: 11px; display: grid; place-items: center; font-weight: 600; }
+ol.steps li b { display: block; font-size: 13px; margin-bottom: 2px; }
+ol.steps li.active { border-color: var(--azure); background: var(--azure-soft); }
+ol.steps li.active::before { background: var(--azure); color: #fff; }
+
+.legend { display: grid; grid-template-columns: 1fr; gap: 4px; font-size: 12px; }
+.legend .row { display: flex; align-items: center; gap: 8px; }
+.legend svg { flex: none; }
+.notes { font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
+.notes ul { padding-left: 18px; margin: 4px 0; }
+.notes code, .mono { font-family: var(--mono); font-size: 11.5px; }
+footer.src { font-size: 11.5px; color: var(--ink-3); padding: 8px 20px 18px; }
+
+/* ---------- SVG vocabulary ---------- */
+svg.dg text { font-family: var(--sans); fill: var(--ink); }
+svg.dg .t-title { font-size: 13px; font-weight: 600; }
+svg.dg .t-sub { font-size: 11px; fill: var(--ink-2); }
+svg.dg .t-val { font-family: var(--mono); font-size: 10.5px; fill: var(--ink-2); }
+svg.dg .t-small { font-size: 10px; fill: var(--ink-3); }
+svg.dg .t-label { font-size: 11px; fill: var(--ink); }
+svg.dg .t-flow { font-size: 10px; fill: var(--ink-2); paint-order: stroke; stroke: var(--canvas); stroke-width: 3px; }
+svg.dg .t-big { font-size: 15px; font-weight: 600; }
+svg.dg .t-huge { font-size: 20px; font-weight: 700; }
+svg.dg .t-cap { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; fill: var(--ink-3); }
+
+svg.dg .c-mg { fill: var(--mg-soft); stroke: var(--mg); stroke-width: 1.2; stroke-dasharray: 6 4; }
+svg.dg .c-sub { fill: var(--sub-soft); stroke: var(--sub); stroke-width: 1.4; }
+svg.dg .c-rg { fill: var(--rg-soft); stroke: var(--rg); stroke-width: 1; stroke-dasharray: 4 3; }
+svg.dg .c-vnet { fill: var(--vnet-soft); stroke: var(--vnet); stroke-width: 1.6; }
+svg.dg .c-snet { fill: var(--snet-soft); stroke: var(--snet); stroke-width: 1; stroke-dasharray: 3 2; }
+svg.dg .c-snet.off { fill: transparent; stroke: var(--ink-3); opacity: .7; }
+svg.dg .c-zone { fill: var(--zone-soft); stroke: var(--zone); stroke-width: 1.2; stroke-dasharray: 6 3; }
+svg.dg .c-region { fill: transparent; stroke: var(--azure); stroke-width: 1.4; stroke-dasharray: 10 5; }
+svg.dg .c-tenant { fill: transparent; stroke: var(--azure); stroke-width: 2; }
+svg.dg .c-plain { fill: var(--canvas); stroke: var(--line); stroke-width: 1; }
+svg.dg .c-note { fill: var(--azure-soft); stroke: var(--azure-2); stroke-width: 1; }
+svg.dg .c-warn { fill: #fff4e5; stroke: var(--amber); stroke-width: 1; }
+svg.dg .c-off { opacity: .55; }
+svg.dg .c-planned { stroke-dasharray: 2 3 !important; }
+:root[data-theme="dark"] svg.dg .c-warn { fill: #2b2112; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) svg.dg .c-warn { fill: #2b2112; } }
+
+svg.dg .node { cursor: pointer; }
+svg.dg .node .tile { fill: var(--canvas); stroke: var(--line); stroke-width: 1; }
+/* stroke goes on the box only: on the group it would be inherited by the text and outline every letter */
+svg.dg .node:hover .tile, svg.dg .hit:hover > rect { stroke: var(--azure); stroke-width: 1.6; }
+svg.dg [data-title] { cursor: pointer; }
+svg.dg .node.off .tile { stroke-dasharray: 3 3; }
+svg.dg .node.off use { opacity: .45; }
+
+svg.dg path.wire { fill: none; stroke: var(--ink-3); stroke-width: 1.2; }
+svg.dg path.flow { fill: none; stroke-width: 1.8; opacity: .85; }
+svg.dg path.flow.data { stroke: var(--flow-data); }
+svg.dg path.flow.dns { stroke: var(--flow-dns); stroke-dasharray: 5 4; }
+svg.dg path.flow.log { stroke: var(--flow-log); stroke-dasharray: 2 3; }
+svg.dg path.flow.mgmt { stroke: var(--flow-mgmt); stroke-dasharray: 6 3; }
+svg.dg path.flow.egress { stroke: var(--flow-egress); }
+svg.dg path.flow.peer { stroke: var(--flow-peer); stroke-width: 3; opacity: .55; }
+svg.dg path.flow.id { stroke: var(--flow-id); stroke-dasharray: 4 3; }
+svg.dg path.flow.dim { opacity: .1; } /* lines outside the current walk-through step fade too (path.flow alone outranks .dim) */
+svg.dg circle.pkt { stroke: var(--canvas); stroke-width: 1.5; }
+svg.dg circle.pkt.data { fill: var(--flow-data); }
+svg.dg circle.pkt.dns { fill: var(--flow-dns); }
+svg.dg circle.pkt.log { fill: var(--flow-log); }
+svg.dg circle.pkt.mgmt { fill: var(--flow-mgmt); }
+svg.dg circle.pkt.egress { fill: var(--flow-egress); }
+svg.dg circle.pkt.peer { fill: var(--flow-peer); }
+svg.dg circle.pkt.id { fill: var(--flow-id); }
+
+svg.dg .dim { opacity: .18; transition: opacity .25s; }
+svg.dg .focus { opacity: 1; }
+svg.dg g.focus > rect { stroke: var(--azure) !important; stroke-width: 2 !important; }
+svg.dg .pin { fill: var(--azure); }
+svg.dg .pin-t { fill: #fff; font-size: 10px; font-weight: 700; }
+svg.dg .badge { fill: var(--azure); }
+svg.dg .badge-t { fill: #fff; font-size: 9.5px; font-weight: 600; }
+svg.dg .badge.amber { fill: var(--amber); }
+svg.dg .badge.red { fill: var(--red); }
+svg.dg .badge.green { fill: var(--green); }
+svg.dg .badge.grey { fill: var(--ink-3); }
+body.novals svg.dg .t-val { display: none; }
+
+.tip {
+  position: fixed; pointer-events: none; z-index: 10; max-width: 340px; background: #1b1f24; color: #fff;
+  padding: 7px 9px; border-radius: 5px; font-size: 12px; line-height: 1.35; box-shadow: 0 4px 12px rgba(0,0,0,.2); display: none;
+}
+.tip .k { color: #9fb3c8; }
+.tip .m { font-family: var(--mono); font-size: 11px; }
+
+/* index page */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; padding: 18px 20px; }
+.card { background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; text-decoration: none; color: var(--ink); box-shadow: var(--shadow); display: block; }
+.card:hover { border-color: var(--azure); }
+.card.feature { border-left: 4px solid var(--azure); }
+.contents { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; padding: 18px 20px 0; }
+.contents > div { background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; box-shadow: var(--shadow); }
+.contents h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 0 0 8px; font-weight: 600; }
+.contents h2 a { color: var(--azure); text-decoration: none; }
+.contents ol { list-style: none; margin: 0; padding: 0; }
+.contents li { font-size: 13.5px; line-height: 1.35; padding: 3px 0; }
+.contents li a { color: var(--ink); text-decoration: none; }
+.contents li a:hover { color: var(--azure); text-decoration: underline; }
+h2.sect { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 0; padding: 22px 20px 0; font-weight: 600; }
+.guide nav.toc a.cur { background: var(--azure-soft); color: var(--ink); font-weight: 600; }
+.guide nav.toc b.sp { margin-top: 16px; }
+.guide pre { font-family: var(--mono); font-size: 12px; line-height: 1.45; background: var(--mg-soft); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow-x: auto; }
+.guide pre code { background: none; padding: 0; font-size: inherit; }
+.guide blockquote { border-left: 3px solid var(--azure); margin: 8px 0; padding: 4px 12px; color: var(--ink-2); }
+.guide.doc h2 { margin-top: 26px; }
+.guide.doc article a { color: var(--azure); }
+.card .n { font-size: 11px; color: var(--azure); font-weight: 700; letter-spacing: .05em; }
+.card h3 { margin: 4px 0 6px; font-size: 15px; }
+.card p { margin: 0; font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
+.card .tags { margin-top: 8px; display: flex; gap: 5px; flex-wrap: wrap; }
+.card .tags span { font-size: 10.5px; border: 1px solid var(--line); border-radius: 10px; padding: 1px 7px; color: var(--ink-3); }
+.intro { padding: 16px 20px 0; max-width: 980px; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+
+/* ---------- guide pages (several figures, long-form text) ---------- */
+.guide { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 0; }
+@media (max-width: 1000px) { .guide { grid-template-columns: minmax(0, 1fr); } .guide nav.toc { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
+  .guide article { padding: 8px 16px 32px; } .guide table.t { display: block; overflow-x: auto; min-width: 0; } .calc input[type=text] { width: 100%; } }
+.guide nav.toc a, .guide p, .guide li { overflow-wrap: anywhere; }
+.guide nav.toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; padding: 16px 14px; border-right: 1px solid var(--line); background: var(--panel); font-size: 13px; }
+.guide nav.toc b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin-bottom: 8px; }
+.guide nav.toc a { display: block; padding: 4px 6px; border-radius: 4px; color: var(--ink-2); text-decoration: none; line-height: 1.35; }
+.guide nav.toc a:hover { background: var(--azure-soft); color: var(--ink); }
+.guide article { padding: 8px 28px 40px; max-width: 1180px; }
+.guide section { padding: 18px 0 8px; border-bottom: 1px solid var(--line); }
+.guide section:last-child { border-bottom: 0; }
+.guide h2 { font-size: 20px; margin: 10px 0 8px; font-weight: 600; }
+.guide h2 .n { color: var(--azure); margin-right: 8px; }
+.guide h3 { font-size: 15px; margin: 18px 0 6px; font-weight: 600; }
+.guide p, .guide li { font-size: 14px; line-height: 1.6; color: var(--ink-2); max-width: 900px; }
+.guide p.lead { font-size: 15px; color: var(--ink); }
+.guide code { font-family: var(--mono); font-size: 12.5px; background: var(--mg-soft); padding: 1px 5px; border-radius: 3px; color: var(--ink); }
+.guide table.t { border-collapse: collapse; font-size: 13px; margin: 10px 0 14px; min-width: 60%; }
+.guide table.t th, .guide table.t td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+.guide table.t th { background: var(--mg-soft); font-weight: 600; color: var(--ink); }
+.guide table.t td { color: var(--ink-2); }
+.guide table.t td.m, .guide table.t td code { font-family: var(--mono); font-size: 12px; }
+.guide figure { margin: 12px 0 6px; }
+.guide figure svg.dg { width: 100%; height: auto; }
+.guide figcaption { font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+.callout { border: 1px solid var(--azure-2); background: var(--azure-soft); border-radius: 6px; padding: 10px 14px; margin: 12px 0; font-size: 13.5px; color: var(--ink); max-width: 900px; }
+.callout.warn { border-color: var(--amber); background: #fff4e5; }
+:root[data-theme="dark"] .callout.warn { background: #2b2112; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .callout.warn { background: #2b2112; } }
+.calc { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; background: var(--canvas); max-width: 980px; box-shadow: var(--shadow); }
+.calc .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.calc input[type=text] { font-family: var(--mono); font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 5px; width: 230px; background: var(--canvas); color: var(--ink); }
+.calc button { font: inherit; font-size: 12.5px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); padding: 6px 10px; border-radius: 5px; cursor: pointer; }
+.calc button:hover { border-color: var(--azure); }
+.calc .err { color: var(--red); font-size: 12.5px; }
+.calc .out { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin: 8px 0; }
+.calc .kv { border: 1px solid var(--line); border-radius: 5px; padding: 6px 9px; }
+.calc .kv .k { font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+.calc .kv .v { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+.calc .where { font-size: 13px; color: var(--ink-2); }
+.calc .where ol { margin: 4px 0; padding-left: 20px; }
+.calc .bits { font-family: var(--mono); font-size: 13px; letter-spacing: .5px; word-break: break-all; }
+.calc .bits .net { color: var(--azure); font-weight: 600; }
+.calc .bits .host { color: var(--amber); }
+
+/* ---------- navigation: sticky bar on every page, end-of-page pager ---------- */
+:root { --barh: 40px; }
+[id] { scroll-margin-top: calc(var(--barh) + 10px); }
+nav.bar { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 5px 20px;
+  background: var(--canvas); border-bottom: 1px solid var(--line); box-shadow: var(--shadow); font-size: 13px; }
+nav.bar a { color: var(--ink-2); text-decoration: none; border-radius: 4px; padding: 4px 8px; white-space: nowrap; }
+nav.bar a:hover, nav.bar a:focus-visible { background: var(--azure-soft); color: var(--ink); }
+nav.bar a.home { color: var(--azure); font-weight: 600; border: 1px solid var(--line); flex: none; }
+nav.bar a.home[aria-current] { background: var(--azure-soft); }
+nav.bar a.pn, nav.bar a.up { border: 1px solid var(--line); flex: none; }
+nav.bar .grow { flex: 1; }
+nav.bar .jumps { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; } /* swipeable on phones */
+nav.bar .jumps::-webkit-scrollbar { display: none; }
+nav.bar ol.trail { display: flex; align-items: center; list-style: none; margin: 0; padding: 0; min-width: 0; }
+nav.bar ol.trail li { display: flex; align-items: center; min-width: 0; }
+nav.bar ol.trail li::before { content: "›"; color: var(--ink-3); padding: 0 3px; }
+nav.bar ol.trail li a { display: block; overflow: hidden; text-overflow: ellipsis; }
+nav.bar ol.trail a[aria-current] { color: var(--ink); font-weight: 600; }
+nav.bar #bar-sect { flex: 0 1 auto; }
+nav.bar a.pn span { display: inline-block; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+@media (max-width: 1180px) { nav.bar a.pn span { display: none; } }
+nav.bar #bar-sect a { color: var(--azure); }
+@media (max-width: 760px) {
+  nav.bar { padding: 5px 10px; gap: 4px; }
+  nav.bar ol.trail li.cat, nav.bar.in-sect ol.trail li.page { display: none; }
+  nav.bar a { padding: 4px 6px; }
+}
+nav.pager { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin: 26px 0 6px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13.5px; }
+nav.pager a { text-decoration: none; border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; color: var(--ink); background: var(--canvas); }
+nav.pager a:hover { border-color: var(--azure); }
+nav.pager a.home { color: var(--azure); font-weight: 600; }
+.guide nav.toc { top: var(--barh); max-height: calc(100vh - var(--barh)); }
+aside.panel { top: var(--barh); max-height: calc(100vh - var(--barh) - 60px); } /* 60px: room for the footer, so the panel never slides under the bar */
+/* phones and narrow windows: the contents list sits above the text instead of pinned beside it */
+@media (max-width: 1000px) { .guide nav.toc { position: static; max-height: none; border-right: 0; } aside.panel { position: static; max-height: none; } }
+
+/* walk-through callouts: numbered hop notes, shown only while their step is on */
+svg.dg .spin { transition: opacity .25s; }
+svg.dg .spin:not(.focus) { opacity: 0; pointer-events: none; }
+svg.dg .callout-box { fill: var(--canvas); stroke: var(--azure); stroke-width: 1.2; }
+svg.dg .callout-box.dns { stroke: #8661c5; }
+svg.dg g.spin.focus > rect.callout-box { stroke-width: 1.2 !important; stroke: var(--azure) !important; }
+svg.dg g.spin.focus > rect.callout-box.dns { stroke: #8661c5 !important; }
+svg.dg .pin.dns { fill: #8661c5; }
+
+/* a path that is designed but blocked today: red short dashes, no packets (drawn static) */
+svg.dg path.flow.blocked { stroke: var(--red); stroke-dasharray: 4 4; }
+svg.dg .callout-box.warn { stroke: var(--red); }
+svg.dg g.spin.focus > rect.callout-box.warn { stroke: var(--red) !important; }
+svg.dg .pin.warn { fill: var(--red); }
+
+/* ---------- setup guide: chips, commands with copy buttons, tick boxes, progress ---------- */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
+.chip { font-size: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 3px 10px; background: var(--canvas); color: var(--ink-2); }
+.chip b { font-weight: 600; color: var(--ink-3); text-transform: uppercase; font-size: 10.5px; letter-spacing: .04em; margin-right: 4px; }
+.chip.cost { border-color: var(--amber); }
+.cmd { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0 12px; overflow: hidden; max-width: 980px; background: var(--mg-soft); }
+.cmd-h { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 4px 10px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; }
+.cmd .copy { font: inherit; font-size: 11.5px; text-transform: none; letter-spacing: 0; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+.cmd .copy:hover { border-color: var(--azure); }
+.guide .cmd pre { margin: 0; border: 0; border-radius: 0; background: transparent; white-space: pre; overflow-x: auto; }
+ol.todos { list-style: none; padding: 0; margin: 10px 0; max-width: 980px; counter-reset: todo; }
+li.todo { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 0 0 10px; background: var(--canvas); counter-increment: todo; }
+li.todo > label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-size: 14.5px; color: var(--ink); }
+li.todo > label input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--azure); flex: none; }
+li.todo > label span::before { content: counter(todo) ". "; color: var(--ink-3); font-weight: 600; }
+li.todo .todo-d { margin: 6px 0 0 27px; }
+li.todo .todo-d p { margin: 6px 0; }
+li.todo.is-done { border-color: var(--azure); background: var(--azure-soft); }
+li.todo.is-done > label span { text-decoration: line-through; text-decoration-color: var(--ink-3); }
+.done-when { border-left: 3px solid #2f8f4e; padding: 6px 12px; margin: 10px 0; max-width: 900px; font-size: 13.5px; }
+.done-when b { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #2f8f4e; }
+.done-when ul { margin: 4px 0 0; padding-left: 18px; }
+.setup-progress { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0; max-width: 980px; }
+.setup-progress .bar-out { flex: 1; min-width: 160px; height: 10px; border-radius: 5px; background: var(--mg-soft); border: 1px solid var(--line); overflow: hidden; }
+.setup-progress .bar-in { height: 100%; width: 0; background: var(--azure); transition: width .3s; }
+.setup-progress span { font-size: 13px; color: var(--ink-2); }
+.setup-progress button { font: inherit; font-size: 12px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+.guide nav.toc a .tally { float: right; font-size: 11px; color: var(--ink-3); margin-left: 6px; }
+.guide nav.toc a.all-done .tally { color: #2f8f4e; font-weight: 600; }
+.guide nav.toc a.all-done .tally::before { content: "✓ "; }
+@media (max-width: 760px) { li.todo .todo-d { margin-left: 0; } }
+.env-note { font-size: 13px; color: var(--ink-2); margin: 10px 0 -2px; max-width: 980px; }
+.env-note b { color: var(--amber); }
+</style>
+<script>/* Zava diagrams — icons, animated flows, tooltips, details panel, scenario stepper.
+   Works from file:// (no fetches). Icons are simplified stand-ins drawn in the spirit of the Azure
+   architecture icon set, not the official artwork. */
+(function () {
+  "use strict";
+
+  // ---------------------------------------------------------------- icon sprite (48 x 48 viewBox)
+  const I = {
+    mg: '<rect x="18" y="4" width="12" height="10" rx="2" fill="#0078d4"/><rect x="4" y="32" width="12" height="10" rx="2" fill="#50a7e8"/><rect x="18" y="32" width="12" height="10" rx="2" fill="#50a7e8"/><rect x="32" y="32" width="12" height="10" rx="2" fill="#50a7e8"/><path d="M24 14v9M10 32v-6h28v6M24 23v9" stroke="#6b7a8f" stroke-width="2" fill="none"/>',
+    sub: '<circle cx="17" cy="20" r="10" fill="#fcd116"/><circle cx="17" cy="20" r="4" fill="#fff"/><path d="M25 25l15 15M33 33l4-4M37 37l4-4" stroke="#b8860b" stroke-width="4" stroke-linecap="round"/>',
+    rg: '<rect x="6" y="8" width="36" height="32" rx="3" fill="none" stroke="#0078d4" stroke-width="3" stroke-dasharray="5 3"/><rect x="14" y="16" width="20" height="16" rx="2" fill="#50a7e8"/>',
+    vnet: '<path d="M8 24l7-8M8 24l7 8M40 24l-7-8M40 24l-7 8" stroke="#2f8f4e" stroke-width="4" stroke-linecap="round" fill="none"/><circle cx="18" cy="24" r="3" fill="#2f8f4e"/><circle cx="24" cy="24" r="3" fill="#2f8f4e"/><circle cx="30" cy="24" r="3" fill="#2f8f4e"/>',
+    snet: '<rect x="6" y="10" width="36" height="28" rx="2" fill="#eef8f1" stroke="#57a773" stroke-width="2"/><path d="M6 24h36M18 10v28M30 10v28" stroke="#57a773" stroke-width="1.5"/>',
+    firewall: '<rect x="4" y="12" width="40" height="28" rx="2" fill="#d13438"/><path d="M4 21h40M4 30h40M14 12v9M28 12v9M20 21v9M36 21v9M14 30v10M30 30v10" stroke="#ffb3b5" stroke-width="1.6"/><path d="M28 4c4 4 7 6 3 10-1-2-3-3-4-2 1-3 0-5 1-8z" fill="#ff8c00"/>',
+    fwpolicy: '<rect x="8" y="5" width="28" height="36" rx="2" fill="#fff" stroke="#d13438" stroke-width="2.5"/><path d="M14 14h16M14 20h16M14 26h10" stroke="#d13438" stroke-width="2"/><path d="M30 30l5 5 8-10" stroke="#107c10" stroke-width="3" fill="none"/>',
+    dns: '<circle cx="24" cy="24" r="17" fill="#0078d4"/><path d="M7 24h34M24 7c-6 6-6 28 0 34M24 7c6 6 6 28 0 34" stroke="#bfe0f7" stroke-width="1.6" fill="none"/><rect x="11" y="30" width="26" height="12" rx="2" fill="#fff"/><text x="24" y="39.5" font-size="9" font-weight="700" text-anchor="middle" fill="#0078d4" font-family="Segoe UI,Arial">DNS</text>',
+    dnszone: '<rect x="6" y="6" width="36" height="36" rx="4" fill="#e8f3fc" stroke="#0078d4" stroke-width="2"/><circle cx="24" cy="21" r="9" fill="none" stroke="#0078d4" stroke-width="2"/><path d="M15 21h18M24 12c-3 3-3 15 0 18M24 12c3 3 3 15 0 18" stroke="#0078d4" stroke-width="1.4" fill="none"/><path d="M14 36h20" stroke="#0078d4" stroke-width="2.5"/>',
+    bastion: '<path d="M24 4l16 6v12c0 10-7 18-16 22C15 40 8 32 8 22V10z" fill="#0078d4"/><path d="M17 23l5 5 10-11" stroke="#fff" stroke-width="3.5" fill="none"/>',
+    vm: '<rect x="4" y="8" width="40" height="26" rx="2" fill="#0078d4"/><rect x="8" y="12" width="32" height="18" fill="#50e6ff"/><path d="M18 42h12M24 34v8" stroke="#6b7a8f" stroke-width="3"/>',
+    nsg: '<path d="M24 4l17 6v12c0 11-7 19-17 22C14 41 7 33 7 22V10z" fill="#2f8f4e"/><path d="M15 22h18M15 28h18M15 16h18" stroke="#c8ebd2" stroke-width="2.4"/>',
+    route: '<rect x="4" y="8" width="40" height="32" rx="3" fill="#e8f3fc" stroke="#0078d4" stroke-width="2"/><path d="M10 30h16l8-12M28 18h6v6" stroke="#0078d4" stroke-width="3" fill="none"/>',
+    pep: '<circle cx="24" cy="24" r="18" fill="#e8f3fc" stroke="#0078d4" stroke-width="2"/><path d="M14 24h20" stroke="#0078d4" stroke-width="3"/><circle cx="14" cy="24" r="4" fill="#0078d4"/><circle cx="34" cy="24" r="4" fill="#2f8f4e"/>',
+    avnm: '<circle cx="24" cy="10" r="6" fill="#0078d4"/><circle cx="10" cy="36" r="6" fill="#2f8f4e"/><circle cx="38" cy="36" r="6" fill="#2f8f4e"/><path d="M24 16l-11 15M24 16l11 15M16 36h16" stroke="#6b7a8f" stroke-width="2.5"/><circle cx="24" cy="29" r="5" fill="#fff" stroke="#6b7a8f" stroke-width="2"/>',
+    ipam: '<rect x="5" y="7" width="38" height="34" rx="3" fill="#eef8f1" stroke="#2f8f4e" stroke-width="2"/><path d="M11 16h26M11 24h18M11 32h22" stroke="#2f8f4e" stroke-width="3"/>',
+    ampls: '<rect x="5" y="10" width="38" height="28" rx="3" fill="#e8f3fc" stroke="#0078d4" stroke-width="2"/><path d="M10 31l7-8 6 5 8-11 7 6" stroke="#0078d4" stroke-width="2.5" fill="none"/><rect x="30" y="2" width="14" height="12" rx="2" fill="#6b7a8f"/><path d="M33 6v-2a4 4 0 018 0v2" stroke="#6b7a8f" stroke-width="2" fill="none"/>',
+    loganalytics: '<rect x="5" y="5" width="38" height="38" rx="4" fill="#0078d4"/><rect x="12" y="26" width="5" height="10" fill="#fff"/><rect x="21" y="18" width="5" height="18" fill="#fff"/><rect x="30" y="12" width="5" height="24" fill="#fff"/>',
+    appinsights: '<circle cx="24" cy="19" r="13" fill="#8661c5"/><rect x="18" y="32" width="12" height="9" rx="2" fill="#6b4ea8"/><path d="M18 19l4 4 8-9" stroke="#fff" stroke-width="3" fill="none"/>',
+    monitor: '<circle cx="24" cy="24" r="18" fill="#0078d4"/><path d="M10 26h7l4-9 6 16 4-7h7" stroke="#fff" stroke-width="3" fill="none"/>',
+    alert: '<path d="M24 5l20 36H4z" fill="#c27a00"/><rect x="22" y="17" width="4" height="13" fill="#fff"/><rect x="22" y="33" width="4" height="4" fill="#fff"/>',
+    policy: '<path d="M10 4h20l10 10v30H10z" fill="#fff" stroke="#0078d4" stroke-width="2.5"/><path d="M30 4v10h10" fill="none" stroke="#0078d4" stroke-width="2.5"/><path d="M16 27l6 6 11-13" stroke="#107c10" stroke-width="3.5" fill="none"/>',
+    defender: '<path d="M24 3l18 7v13c0 11-8 19-18 22C14 42 6 34 6 23V10z" fill="#0078d4"/><path d="M24 9v30c-7-3-12-9-12-17v-9z" fill="#50a7e8"/>',
+    budget: '<circle cx="24" cy="24" r="18" fill="#fcd116"/><text x="24" y="31" font-size="20" font-weight="700" text-anchor="middle" fill="#8a6100" font-family="Segoe UI,Arial">$</text>',
+    entra: '<path d="M24 4L6 30l18 14 18-14z" fill="#0078d4"/><path d="M24 4L13 30h22z" fill="#50a7e8"/><path d="M24 4v40" stroke="#fff" stroke-width="1.2"/>',
+    group: '<circle cx="17" cy="16" r="7" fill="#0078d4"/><circle cx="32" cy="18" r="6" fill="#50a7e8"/><path d="M4 40c0-9 6-15 13-15s13 6 13 15z" fill="#0078d4"/><path d="M24 40c1-8 4-13 8-13 6 0 11 5 11 13z" fill="#50a7e8"/>',
+    user: '<circle cx="24" cy="15" r="9" fill="#0078d4"/><path d="M8 44c0-11 7-18 16-18s16 7 16 18z" fill="#0078d4"/>',
+    app: '<rect x="6" y="6" width="36" height="36" rx="5" fill="#0078d4"/><rect x="12" y="12" width="10" height="10" fill="#fff"/><rect x="26" y="12" width="10" height="10" fill="#bfe0f7"/><rect x="12" y="26" width="10" height="10" fill="#bfe0f7"/><rect x="26" y="26" width="10" height="10" fill="#fff"/>',
+    uami: '<rect x="4" y="9" width="40" height="30" rx="4" fill="#038387"/><circle cx="17" cy="21" r="5" fill="#fff"/><path d="M9 34c0-6 4-9 8-9s8 3 8 9z" fill="#fff"/><path d="M29 18h10M29 24h10M29 30h7" stroke="#bff0f0" stroke-width="2.4"/>',
+    keyvault: '<circle cx="24" cy="24" r="19" fill="#fcd116"/><circle cx="24" cy="24" r="13" fill="none" stroke="#8a6100" stroke-width="2"/><circle cx="24" cy="20" r="4" fill="#8a6100"/><rect x="22" y="22" width="4" height="10" fill="#8a6100"/>',
+    storage: '<rect x="4" y="8" width="40" height="32" rx="3" fill="#0078d4"/><path d="M4 18h40M4 29h40M17 8v32M31 8v32" stroke="#bfe0f7" stroke-width="1.8"/>',
+    cosmos: '<circle cx="24" cy="24" r="12" fill="#0078d4"/><ellipse cx="24" cy="24" rx="21" ry="7" fill="none" stroke="#50a7e8" stroke-width="3" transform="rotate(-25 24 24)"/><circle cx="38" cy="14" r="3" fill="#50e6ff"/>',
+    eventhub: '<rect x="4" y="8" width="40" height="32" rx="3" fill="#0078d4"/><path d="M12 16h24M12 24h24M12 32h24" stroke="#fff" stroke-width="3"/><circle cx="12" cy="16" r="2.5" fill="#50e6ff"/><circle cx="12" cy="24" r="2.5" fill="#50e6ff"/><circle cx="12" cy="32" r="2.5" fill="#50e6ff"/>',
+    logicapp: '<rect x="4" y="4" width="40" height="40" rx="5" fill="#0078d4"/><rect x="10" y="10" width="10" height="8" rx="1.5" fill="#fff"/><rect x="28" y="20" width="10" height="8" rx="1.5" fill="#fff"/><rect x="10" y="30" width="10" height="8" rx="1.5" fill="#fff"/><path d="M20 14h4v20h-4M24 24h4" stroke="#fff" stroke-width="2" fill="none"/>',
+    apim: '<path d="M14 36a10 10 0 01-1-20 13 13 0 0125-3 9 9 0 011 23z" fill="#0078d4"/><path d="M17 27l5-5-5-5M31 17l-5 5 5 5" stroke="#fff" stroke-width="2.8" fill="none"/><path d="M14 42h20" stroke="#50a7e8" stroke-width="3"/>',
+    apic: '<rect x="6" y="5" width="36" height="38" rx="3" fill="#0078d4"/><path d="M13 14h22M13 22h22M13 30h14" stroke="#fff" stroke-width="2.6"/><circle cx="34" cy="34" r="6" fill="#50e6ff"/>',
+    openai: '<path d="M24 4l17 10v20L24 44 7 34V14z" fill="#1b1f24"/><circle cx="24" cy="24" r="9" fill="none" stroke="#fff" stroke-width="3"/><circle cx="24" cy="24" r="3" fill="#fff"/>',
+    foundry: '<path d="M24 3l18 10.5v21L24 45 6 34.5v-21z" fill="#8661c5"/><path d="M24 12l9 5v10l-9 5-9-5V17z" fill="#fff"/><circle cx="24" cy="22" r="3.5" fill="#8661c5"/>',
+    project: '<rect x="6" y="9" width="36" height="30" rx="4" fill="#f6f1fd" stroke="#8661c5" stroke-width="2.5"/><path d="M6 17h36" stroke="#8661c5" stroke-width="2.5"/><circle cx="14" cy="28" r="3" fill="#8661c5"/><path d="M20 28h15" stroke="#8661c5" stroke-width="2.5"/>',
+    agent: '<rect x="9" y="12" width="30" height="24" rx="8" fill="#8661c5"/><circle cx="19" cy="24" r="3.5" fill="#fff"/><circle cx="29" cy="24" r="3.5" fill="#fff"/><path d="M24 5v7M14 40h20" stroke="#8661c5" stroke-width="3"/><circle cx="24" cy="5" r="2.5" fill="#8661c5"/>',
+    language: '<rect x="4" y="8" width="30" height="22" rx="4" fill="#0078d4"/><path d="M12 30l-2 8 9-8" fill="#0078d4"/><rect x="18" y="20" width="26" height="18" rx="4" fill="#50a7e8"/><path d="M11 16h16M11 22h10M24 28h14" stroke="#fff" stroke-width="2.4"/>',
+    safety: '<path d="M24 4l17 6v12c0 11-7 19-17 22C14 41 7 33 7 22V10z" fill="#8661c5"/><path d="M17 23l5 5 10-11" stroke="#fff" stroke-width="3.5" fill="none"/>',
+    search: '<circle cx="20" cy="20" r="13" fill="none" stroke="#0078d4" stroke-width="5"/><path d="M30 30l12 12" stroke="#0078d4" stroke-width="6" stroke-linecap="round"/><circle cx="20" cy="20" r="6" fill="#50e6ff"/>',
+    acr: '<rect x="4" y="14" width="40" height="26" rx="3" fill="#0078d4"/><path d="M4 22h40" stroke="#50e6ff" stroke-width="2"/><rect x="10" y="6" width="12" height="10" rx="1" fill="#50a7e8"/><rect x="26" y="6" width="12" height="10" rx="1" fill="#50a7e8"/>',
+    appconfig: '<rect x="5" y="5" width="38" height="38" rx="5" fill="#0078d4"/><path d="M14 12v24M24 12v24M34 12v24" stroke="#bfe0f7" stroke-width="2"/><rect x="10" y="16" width="8" height="5" rx="1.5" fill="#fff"/><rect x="20" y="27" width="8" height="5" rx="1.5" fill="#fff"/><rect x="30" y="19" width="8" height="5" rx="1.5" fill="#fff"/>',
+    containerapps: '<path d="M24 3l9 5v10l-9 5-9-5V8z" fill="#0078d4"/><path d="M14 22l9 5v10l-9 5-9-5V27z" fill="#50a7e8"/><path d="M34 22l9 5v10l-9 5-9-5V27z" fill="#50a7e8"/>',
+    swa: '<rect x="4" y="8" width="40" height="32" rx="3" fill="#0078d4"/><path d="M4 16h40" stroke="#50e6ff" stroke-width="2"/><path d="M17 23l-5 5 5 5M31 23l5 5-5 5M26 21l-4 15" stroke="#fff" stroke-width="2.6" fill="none"/>',
+    devops: '<path d="M7 34V14l10-6 18 6V32l-18 8z" fill="#0078d4"/><path d="M17 8v32M35 14l-18 6" stroke="#bfe0f7" stroke-width="2"/>',
+    pipeline: '<circle cx="10" cy="24" r="6" fill="#0078d4"/><circle cx="38" cy="24" r="6" fill="#107c10"/><path d="M16 24h16" stroke="#6b7a8f" stroke-width="3"/><path d="M28 18l6 6-6 6" stroke="#6b7a8f" stroke-width="3" fill="none"/><circle cx="24" cy="10" r="4" fill="#50a7e8"/><path d="M24 14v10" stroke="#6b7a8f" stroke-width="2"/>',
+    repo: '<circle cx="14" cy="10" r="5" fill="#d13438"/><circle cx="14" cy="38" r="5" fill="#d13438"/><circle cx="34" cy="18" r="5" fill="#d13438"/><path d="M14 15v18M34 23c0 8-20 6-20 10" stroke="#d13438" stroke-width="3" fill="none"/>',
+    pool: '<rect x="5" y="8" width="38" height="32" rx="3" fill="#0078d4"/><circle cx="16" cy="20" r="4" fill="#fff"/><circle cx="32" cy="20" r="4" fill="#fff"/><circle cx="16" cy="31" r="4" fill="#fff"/><circle cx="32" cy="31" r="4" fill="#50e6ff"/>',
+    state: '<path d="M8 12c0-4 32-4 32 0v24c0 4-32 4-32 0z" fill="#0078d4"/><ellipse cx="24" cy="12" rx="16" ry="4" fill="#50a7e8"/><text x="24" y="33" font-size="11" font-weight="700" text-anchor="middle" fill="#fff" font-family="Segoe UI,Arial">tf</text>',
+    internet: '<circle cx="24" cy="24" r="18" fill="none" stroke="#6b7a8f" stroke-width="2.5"/><path d="M6 24h36M24 6c-7 7-7 29 0 36M24 6c7 7 7 29 0 36" stroke="#6b7a8f" stroke-width="2" fill="none"/>',
+    sharepoint: '<circle cx="20" cy="16" r="11" fill="#036c70"/><circle cx="31" cy="26" r="9" fill="#1a9ba1"/><circle cx="20" cy="34" r="8" fill="#37c6d0"/><rect x="4" y="16" width="18" height="18" rx="2" fill="#03787c"/><text x="13" y="30" font-size="12" font-weight="700" text-anchor="middle" fill="#fff" font-family="Segoe UI,Arial">S</text>',
+    approval: '<circle cx="24" cy="24" r="18" fill="#107c10"/><path d="M15 24l6 6 12-13" stroke="#fff" stroke-width="4" fill="none"/>',
+    lock: '<rect x="10" y="20" width="28" height="22" rx="3" fill="#6b7a8f"/><path d="M16 20v-6a8 8 0 0116 0v6" stroke="#6b7a8f" stroke-width="4" fill="none"/><circle cx="24" cy="31" r="3" fill="#fff"/>',
+    cost: '<rect x="6" y="8" width="36" height="32" rx="4" fill="#107c10"/><text x="24" y="31" font-size="18" font-weight="700" text-anchor="middle" fill="#fff" font-family="Segoe UI,Arial">$</text>',
+    clock: '<circle cx="24" cy="24" r="18" fill="#fff" stroke="#0078d4" stroke-width="3"/><path d="M24 13v12l8 5" stroke="#0078d4" stroke-width="3" fill="none"/>',
+    tag: '<path d="M6 6h18l18 18-18 18L6 24z" fill="#0078d4"/><circle cx="15" cy="15" r="4" fill="#fff"/>',
+    doc: '<path d="M10 4h20l10 10v30H10z" fill="#fff" stroke="#6b7a8f" stroke-width="2.5"/><path d="M16 20h16M16 27h16M16 34h10" stroke="#6b7a8f" stroke-width="2"/>',
+    exemption: '<path d="M10 4h20l10 10v30H10z" fill="#fff" stroke="#c27a00" stroke-width="2.5"/><circle cx="25" cy="28" r="8" fill="none" stroke="#c27a00" stroke-width="2.5"/><path d="M19 34l12-12" stroke="#c27a00" stroke-width="2.5"/>',
+  };
+  function injectSprite() {
+    const ns = "http://www.w3.org/2000/svg";
+    const s = document.createElementNS(ns, "svg");
+    s.setAttribute("width", "0"); s.setAttribute("height", "0"); s.style.position = "absolute";
+    s.innerHTML = Object.entries(I).map(([k, v]) => `<symbol id="i-${k}" viewBox="0 0 48 48">${v}</symbol>`).join("");
+    document.body.prepend(s);
+  }
+  window.AIC_ICONS = Object.keys(I);
+
+  // ---------------------------------------------------------------- packets along flows
+  const state = { playing: true, speed: 1, active: null, last: 0 };
+  let packets = [];
+  function buildPackets(svg) {
+    const layer = svg.querySelector("g.pkts") || svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "g"));
+    layer.setAttribute("class", "pkts");
+    svg.querySelectorAll("path.flow").forEach((p) => {
+      if (p.classList.contains("static")) return;
+      const len = p.getTotalLength();
+      if (!len) return;
+      const kind = ["data", "dns", "log", "mgmt", "egress", "peer", "id"].find((k) => p.classList.contains(k)) || "data";
+      const n = Math.max(1, Math.min(4, Math.round(len / 260)));
+      const speed = parseFloat(p.dataset.speed || "70"); // px per second
+      const two = p.dataset.both === "1";
+      for (let i = 0; i < n; i++) {
+        const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        c.setAttribute("r", kind === "peer" ? "3.5" : "4");
+        c.setAttribute("class", "pkt " + kind);
+        layer.appendChild(c);
+        packets.push({ c, p, len, off: (len / n) * i, speed, rev: two && i % 2 === 1, id: p.id });
+      }
+    });
+  }
+  function tick(ts) {
+    const dt = state.last ? (ts - state.last) / 1000 : 0;
+    state.last = ts;
+    for (const k of packets) {
+      if (state.playing) {
+        k.off = (k.off + dt * k.speed * state.speed) % k.len;
+        const d = k.rev ? k.len - k.off : k.off;
+        const pt = k.p.getPointAtLength(d);
+        k.c.setAttribute("cx", pt.x.toFixed(1));
+        k.c.setAttribute("cy", pt.y.toFixed(1));
+      }
+      // packets of flows outside the current step are hidden even while paused
+      const show = !state.active || state.active.has(k.id);
+      k.c.style.display = show ? "" : "none";
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // ---------------------------------------------------------------- tooltip + details
+  function parseProps(el) {
+    try { return el.dataset.props ? JSON.parse(el.dataset.props) : []; } catch (e) { return []; }
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+  let tipEl = null;
+  function setupInteract(svg) {
+    if (!tipEl) { tipEl = document.createElement("div"); tipEl.className = "tip"; document.body.appendChild(tipEl); }
+    const tip = tipEl;
+    const details = document.getElementById("details");
+    svg.addEventListener("mousemove", (e) => {
+      const el = e.target.closest("[data-title]");
+      if (!el) { tip.style.display = "none"; return; }
+      const props = parseProps(el).slice(0, 4);
+      tip.innerHTML = `<b>${esc(el.dataset.title)}</b>` + props.map(([k, v]) => `<div><span class="k">${esc(k)}:</span> <span class="m">${esc(v)}</span></div>`).join("");
+      tip.style.display = "block";
+      const x = Math.min(e.clientX + 14, window.innerWidth - 350);
+      tip.style.left = x + "px"; tip.style.top = (e.clientY + 14) + "px";
+    });
+    svg.addEventListener("mouseleave", () => (tip.style.display = "none"));
+    svg.addEventListener("click", (e) => {
+      const el = e.target.closest("[data-title]");
+      if (!el || !details) return;
+      const props = parseProps(el);
+      details.innerHTML = `<div class="d-title">${esc(el.dataset.title)}</div><div class="d-kind">${esc(el.dataset.kind || "")}</div>` +
+        (props.length ? `<table>${props.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>` : `<div class="hint">No values recorded.</div>`);
+    });
+  }
+
+  // ---------------------------------------------------------------- scenario stepper
+  function setupScenario(svg) {
+    const data = document.getElementById("scenario");
+    const list = document.getElementById("steps");
+    if (!data || !list) return;
+    const steps = JSON.parse(data.textContent);
+    let cur = -1, timer = null;
+    list.innerHTML = steps.map((s) => `<li><b>${esc(s.title)}</b>${esc(s.text)}</li>`).join("");
+    const items = [...list.children];
+    const all = [...svg.querySelectorAll("[data-id]")];
+    const boxes = all.filter((el) => el.classList.contains("hit"));
+    // Text and badges drawn on top of a box (no id of their own) fade together with that box.
+    const loose = [...svg.children].filter((el) => ["text", "g"].includes(el.tagName.toLowerCase()) && !el.dataset.id && !el.classList.contains("flows") && !el.classList.contains("pkts") && !el.classList.contains("keep"));
+    const owner = new Map();
+    function rectOf(el) {
+      const r = el.querySelector && el.querySelector(":scope > rect");
+      return r ? { x: +r.getAttribute("x"), y: +r.getAttribute("y"), width: +r.getAttribute("width"), height: +r.getAttribute("height") } : null;
+    }
+    function show(i) {
+      cur = i;
+      items.forEach((li, j) => li.classList.toggle("active", j === i));
+      if (i < 0) {
+        all.forEach((el) => el.classList.remove("dim", "focus"));
+        loose.forEach((el) => el.classList.remove("dim"));
+        state.active = null; return;
+      }
+      const s = steps[i];
+      const focus = new Set([...(s.focus || []), ...(s.flows || [])]);
+      // Contents of a highlighted box stay readable (not for management groups, subscriptions and the tenant,
+      // which hold almost everything).
+      const open = all.filter((el) => focus.has(el.dataset.id) && el.classList.contains("hit") && !/^(Management group|Subscription|Entra tenant|Azure region)$/.test(el.dataset.kind || "")).map(rectOf).filter(Boolean);
+      const inside = (el) => {
+        if (el.tagName.toLowerCase() === "path") return false;
+        const r = rectOf(el) || el.getBBox();
+        const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+        return open.some((o) => cx > o.x && cx < o.x + o.width && cy > o.y && cy < o.y + o.height);
+      };
+      all.forEach((el) => {
+        const on = focus.has(el.dataset.id);
+        el.classList.toggle("dim", !on && !el.classList.contains("keep") && !inside(el));
+        el.classList.toggle("focus", on);
+      });
+      loose.forEach((el) => {
+        if (!owner.has(el)) {
+          const b = el.getBBox(), cx = b.x + Math.min(b.width / 2, 8), cy = b.y + b.height / 2;
+          let best = null, area = Infinity;
+          boxes.forEach((c) => {
+            const q = rectOf(c);
+            if (q && cx > q.x && cx < q.x + q.width && cy > q.y && cy < q.y + q.height && q.width * q.height < area) { best = c; area = q.width * q.height; }
+          });
+          owner.set(el, best);
+        }
+        const c = owner.get(el);
+        el.classList.toggle("dim", !c || c.classList.contains("dim"));
+      });
+      state.active = new Set(s.flows || []);
+    }
+    items.forEach((li, i) => li.addEventListener("click", () => { stop(); show(cur === i ? -1 : i); }));
+    function stop() { if (timer) { clearInterval(timer); timer = null; } const b = document.getElementById("btn-tour"); if (b) b.classList.remove("on"); }
+    const btn = document.getElementById("btn-tour");
+    if (btn) btn.addEventListener("click", () => {
+      if (timer) { stop(); show(-1); return; }
+      btn.classList.add("on"); show(0);
+      timer = setInterval(() => { if (cur + 1 >= steps.length) { stop(); show(-1); } else show(cur + 1); }, 4500);
+    });
+    const reset = document.getElementById("btn-all");
+    if (reset) reset.addEventListener("click", () => { stop(); show(-1); });
+  }
+
+  // ---------------------------------------------------------------- toolbar
+  function setupToolbar() {
+    const play = document.getElementById("btn-play");
+    if (play) play.addEventListener("click", () => { state.playing = !state.playing; play.textContent = state.playing ? "❚❚ Pause flows" : "▶ Play flows"; });
+    const speed = document.getElementById("rng-speed");
+    if (speed) speed.addEventListener("input", () => (state.speed = parseFloat(speed.value)));
+    const vals = document.getElementById("btn-vals");
+    if (vals) vals.addEventListener("click", () => { document.body.classList.toggle("novals"); vals.classList.toggle("on", !document.body.classList.contains("novals")); });
+    const fit = document.getElementById("btn-fit");
+    if (fit) fit.addEventListener("click", () => { const st = document.querySelector(".stage"); st.classList.toggle("actual"); fit.textContent = st.classList.contains("actual") ? "Fit to width" : "Actual size"; });
+    const theme = document.getElementById("btn-theme");
+    if (theme) theme.addEventListener("click", () => {
+      const r = document.documentElement;
+      const dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+      r.dataset.theme = dark ? "light" : "dark";
+      try { localStorage.setItem("aic-theme", r.dataset.theme); } catch (e) { /* storage unavailable */ }
+    });
+    try { const t = localStorage.getItem("aic-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) { /* ignore */ }
+  }
+
+  // ---------------------------------------------------------------- navigation bar: top link + current-section crumb
+  function setupNav() {
+    const bar = document.querySelector("nav.bar");
+    if (!bar) return;
+    const setH = () => document.documentElement.style.setProperty("--barh", bar.offsetHeight + "px");
+    setH();
+    addEventListener("resize", setH);
+    document.querySelectorAll('a[href="#top"]').forEach((a) => a.addEventListener("click", (e) => {
+      e.preventDefault();
+      scrollTo({ top: 0, behavior: "smooth" });
+    }));
+    const toc = document.querySelector("nav.toc");
+    const sect = document.getElementById("bar-sect");
+    if (!toc || !sect) return;
+    const items = [...toc.querySelectorAll('a[href^="#"]')]
+      .map((a) => [a, document.getElementById(decodeURIComponent(a.getAttribute("href").slice(1)))])
+      .filter((x) => x[1]);
+    let last = null, pending = false;
+    function spy() {
+      pending = false;
+      const y = bar.offsetHeight + 24;
+      let cur = null;
+      for (const [a, el] of items) { if (el.getBoundingClientRect().top <= y) cur = a; else break; }
+      if (cur === last) return;
+      if (last) last.classList.remove("cur");
+      last = cur;
+      bar.classList.toggle("in-sect", !!cur);
+      sect.hidden = !cur;
+      sect.textContent = "";
+      if (!cur) return;
+      cur.classList.add("cur");
+      const link = document.createElement("a");
+      link.href = cur.getAttribute("href");
+      link.textContent = cur.textContent;
+      link.title = "Current section: " + cur.textContent;
+      sect.appendChild(link);
+      // keep the highlighted entry visible in a scrolling sidebar (never scroll the page itself)
+      if (getComputedStyle(toc).position === "sticky" && toc.scrollHeight > toc.clientHeight) {
+        const t = cur.offsetTop, b = t + cur.offsetHeight;
+        if (t < toc.scrollTop + 30 || b > toc.scrollTop + toc.clientHeight - 30) toc.scrollTop = t - toc.clientHeight / 3;
+      }
+    }
+    addEventListener("scroll", () => { if (!pending) { pending = true; requestAnimationFrame(spy); } }, { passive: true });
+    spy();
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    injectSprite();
+    setupToolbar();
+    setupNav();
+    const svgs = [...document.querySelectorAll("svg.dg")];
+    if (!svgs.length) return;
+    svgs.forEach((svg) => { buildPackets(svg); setupInteract(svg); });
+    setupScenario(svgs[0]);
+    requestAnimationFrame(tick);
+  });
+})();
+</script>
+</head>
+<body>
+<nav class="bar" aria-label="Site navigation"><a class="home" href="index.html" title="All diagrams and documents">⌂ Home</a><ol class="trail"><li class="page"><a href="#top" aria-current=page>Setup guide</a></li><li id="bar-sect" hidden></li></ol><span class="grow"></span><a class="pn" href="13-network-guide.html" title="Previous: Network guide">←<span> Network guide</span></a><a class="up" href="#top" title="Back to the top of this page">↑ Top</a></nav>
+<header class="top">
+  <div>
+    <div class="crumb">Zava · project context · guide</div>
+    <h1>Setup guide — first build, step by step</h1>
+    <p class="sub">Where to start and what to run: the portal and Azure DevOps prerequisites, bootstrap from your terminal, then each layer through its pipeline, with the commands, what to check, the values to fill in and the same-day teardown.</p>
+  </div>
+  <div class="spacer"></div>
+  <div class="toolbar">
+    
+    <button id="btn-theme" type="button">◐</button>
+  </div>
+</header>
+<div class="guide">
+  <nav class="toc"><b>Steps</b><a href="#start">How to use this guide</a><a href="#s0">0. Prerequisites: portal, Entra, Azure DevOps</a><a href="#s1">1. Bootstrap (phase 1)</a><a href="#s1b">1b. Push the code to Azure DevOps</a><a href="#s2">2. Identity layer</a><a href="#s3">3. Platform: policy, logs, hub network</a><a href="#s4">4. Entra audit logs</a><a href="#s5">5. Vending: the landing-zone subscriptions</a><a href="#s6">6. Bootstrap phase 2 (private pipelines)</a><a href="#s7">7. Identity assignments (admin, local)</a><a href="#s8">8. AI gateway (dev)</a><a href="#s9">9. Staff knowledge assistant (dev)</a><a href="#s10">10. Agent portal (dev)</a><a href="#s11">11. Prod (optional)</a><a href="#down">T. Teardown (same day)</a><a href="#rebuild">R. Rebuild</a><a href="#values">Values you fill in along the way</a><a href="#defs">Pipeline definitions</a><a href="#trouble">If something goes wrong</a><b class="sp">More</b><a href="index.html">⌂ All diagrams and documents</a></nav>
+  <article><section id="start"><h2>How to use this guide</h2>
+<p class="lead">Follow the steps in order. Each one says <b>where</b> you work, <b>who</b> does it, what it <b>costs</b> and what
+it <b>needs</b> first. Tick the boxes as you go: your progress is saved in this browser, and the counter in the bar
+above shows how far you are.</p>
+<div class="setup-progress"><div class="bar-out"><div class="bar-in" id="setup-bar"></div></div>
+<span id="setup-count">0 of 0 done</span><button type="button" id="setup-reset">Reset ticks</button></div>
+<table class="t"><tr><th>#</th><th>Step</th><th>Where</th><th>Who</th><th>Cost</th><th>Needs</th></tr><tr><td>0</td><td><a href="#s0">Prerequisites</a></td><td>Azure portal, Entra, dev.azure.com</td><td>you</td><td>none</td><td>—</td></tr><tr><td>1</td><td><a href="#s1">Bootstrap</a></td><td>your terminal</td><td>you (+ Claude)</td><td>cents</td><td>0</td></tr><tr><td>1b</td><td><a href="#s1b">Push the code</a></td><td>your terminal</td><td>you</td><td>none</td><td>1</td></tr><tr><td>2</td><td><a href="#s2">Identity</a></td><td>Azure DevOps: <code>identity</code></td><td>you approve</td><td>none</td><td>1b</td></tr><tr><td>3</td><td><a href="#s3">Platform</a></td><td>Azure DevOps: <code>platform</code></td><td>you approve</td><td><b>≈ $19/day</b> (hub)</td><td>2</td></tr><tr><td>4</td><td><a href="#s4">Entra audit logs</a></td><td>Entra admin center</td><td>you</td><td>tiny</td><td>3</td></tr><tr><td>5</td><td><a href="#s5">Vending</a></td><td>portal + <code>vending</code></td><td>you approve</td><td>budgets only</td><td>3</td></tr><tr><td>6</td><td><a href="#s6">Bootstrap phase 2</a></td><td>your terminal</td><td>Claude writes, you run</td><td>small</td><td>3</td></tr><tr><td>7</td><td><a href="#s7">Identity assignments</a></td><td>your terminal (admin)</td><td>you</td><td>none</td><td>5</td></tr><tr><td>8</td><td><a href="#s8">AI gateway (dev)</a></td><td>Azure DevOps: <code>gateway</code></td><td>you</td><td>≈ $10/day</td><td>5, 6, 7</td></tr><tr><td>9</td><td><a href="#s9">Knowledge assistant (dev)</a></td><td><code>ska-infra</code>, <code>ska-release</code></td><td>you</td><td>≈ $6.50/day</td><td>8</td></tr><tr><td>10</td><td><a href="#s10">Agent portal (dev)</a></td><td>Azure DevOps: <code>portal</code></td><td>you</td><td>small</td><td>8</td></tr><tr><td>11</td><td><a href="#s11">Prod (optional)</a></td><td>the same pipelines from <code>main</code></td><td>you approve</td><td>≈ $40/day more</td><td>10</td></tr><tr><td>T</td><td><a href="#down">Teardown</a></td><td>Azure DevOps</td><td>you</td><td>stops the cost</td><td>same day</td></tr></table>
+<div class="callout warn"><b>Cost starts at step 3</b> (the hub firewall and DNS resolver, about $19 a day on the trial credit). Steps 0–2 cost nothing: do them any day. Start step 3 on a day you can carry on to step 9 and tear down the same evening (<a href='#down'>Teardown</a>).</div>
+<div class="callout"><b>Never put a password, token or key in a file.</b> The Azure DevOps token (PAT) lives only in your terminal session; pipelines sign in with workload identity federation (no secrets). Files ending in <code>.auto.tfvars</code>, <code>.backend.hcl</code> and <code>.tfstate</code> are ignored by git.</div>
+<h3>Set these once in every new terminal</h3>
+<p>Every command on this page uses these variables. Terraform's working files go to <code>/tmp</code>, never into OneDrive.</p>
+<div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>export LZ=&quot;$HOME/LandingZones/zava-lz&quot;
+export TENANT_ID=11111111-1111-4111-8111-111111111111
+export SUB_PLATFORM=22222222-2222-4222-8222-222222222222
+export SUB_CANARY=33333333-3333-4333-8333-333333333333
+export TF_PLUGIN_CACHE_DIR=/tmp/tf-plugin-cache &amp;&amp; mkdir -p &quot;$TF_PLUGIN_CACHE_DIR&quot;
+az login --tenant &quot;$TENANT_ID&quot;</code></pre></div>
+<div class="callout warn">Your <code>az login</code> also sees 45 subscriptions of another tenant. Always pass <code>--tenant</code> and never select or change those subscriptions.</div>
+<p>Stuck at any step? Ask Claude: it can read the plan with you, fill in a settings file, or explain an error.</p>
+</section><section id="s0"><h2><span class=n>0</span>Prerequisites: portal, Entra, Azure DevOps</h2>
+<div class="chips"><span class="chip where"><b>Where</b> Azure portal, Entra admin center, dev.azure.com</span><span class="chip who"><b>Who</b> you</span><span class="chip cost"><b>Cost</b> none</span><span class="chip time"><b>Time</b> about 1 hour</span></div><div class="env-note"><b>New terminal?</b> Run this first: the commands below use these variables, and a new terminal window or tab starts without them.</div><div class="cmd"><div class="cmd-h"><span>Terminal · variables for this step</span><button class="copy" type="button">Copy</button></div><pre><code>export LZ=&quot;$HOME/LandingZones/zava-lz&quot;
+export TENANT_ID=11111111-1111-4111-8111-111111111111
+export SUB_PLATFORM=22222222-2222-4222-8222-222222222222
+export SUB_CANARY=33333333-3333-4333-8333-333333333333
+export TF_PLUGIN_CACHE_DIR=/tmp/tf-plugin-cache &amp;&amp; mkdir -p &quot;$TF_PLUGIN_CACHE_DIR&quot;
+echo &quot;LZ=$LZ&quot;; echo &quot;TENANT_ID=$TENANT_ID&quot;   # both must print a value</code></pre></div>
+<p>Only the things Terraform can't create for itself. Everything else (identities, repositories, service connections,
+pipelines) is created by bootstrap in step 1.</p>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s0-ga"> <span>Check you are <b>Global Administrator</b></span></label><div class=todo-d><p>entra.microsoft.com → Identity → Roles &amp; admins → <b>Global Administrator</b> → your account is listed. Or:</p><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>az rest --method get --url &quot;https://graph.microsoft.com/v1.0/me/memberOf&quot; --query &quot;value[].displayName&quot; -o tsv</code></pre></div></div></li><li class="todo"><label><input type="checkbox" data-k="s0-elevate"> <span>Turn on <b>elevate access</b> (temporarily)</span></label><div class=todo-d><p>entra.microsoft.com → Identity → Overview → Properties → <b>Access management for Azure resources</b> → <b>Yes</b> → Save. Then run <code>az login --tenant "$TENANT_ID"</code> again so the new right is in your token.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s0-root"> <span>Make yourself <b>Owner of the Tenant Root Group</b>, then turn elevate access off</span></label><div class=todo-d><p>Bootstrap creates custom roles and assignments at the top of the management group tree.</p><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>ME=$(az ad signed-in-user show --query id -o tsv)
+az role assignment create --assignee-object-id &quot;$ME&quot; --assignee-principal-type User \
+  --role Owner --scope &quot;/providers/Microsoft.Management/managementGroups/$TENANT_ID&quot;</code></pre></div><p>Then set <b>Access management for Azure resources</b> back to <b>No</b> (least privilege). Portal alternative: Management groups → Tenant Root Group → Access control (IAM) → Add role assignment → <b>Owner</b>.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s0-rename"> <span>Rename <b>Azure subscription 1</b> to <code>sub-platform</code></span></label><div class=todo-d><p>portal.azure.com → Subscriptions → Azure subscription 1 → <b>Rename</b>. Vending finds the hub subscription by this name, so it matters.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s0-canary"> <span>Create the subscription <code>sub-canary</code></span></label><div class=todo-d><p>Subscriptions → + Add → billing account / profile → plan Microsoft Azure Plan → <b>name sub-canary</b> → Review + create. Then note its ID:</p><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>az account list --refresh --query &quot;[?tenantId==&#x27;${TENANT_ID:?set the variables first: see the top of this step}&#x27;].{name:name, id:id, state:state}&quot; -o table</code></pre></div></div></li><li class="todo"><label><input type="checkbox" data-k="s0-quota"> <span>Prepare the build agents' subscription: <b>sub-canary</b> (register + quota)</span></label><div class=todo-d><p>The Managed DevOps Pool runs in <code>sub-canary</code> (platform ADR-0126): <code>sub-platform</code> is a free trial and gets <b>no</b> Managed DevOps Pools quota. The pool needs <b>4 cores</b> of <i>Standard DADSv5 Family</i> in East US 2 (2 agents × Standard_D2ads_v5). Register the two providers there, then check the pool quota (its own, not VM quota):</p><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>az provider register --namespace Microsoft.DevOpsInfrastructure --subscription &quot;${SUB_CANARY:?set the variables first: see the top of this step}&quot;
+az provider register --namespace Microsoft.DevCenter --subscription &quot;${SUB_CANARY:?set the variables first: see the top of this step}&quot;
+az provider show --namespace Microsoft.DevOpsInfrastructure --subscription &quot;$SUB_CANARY&quot; --query registrationState -o tsv   # repeat until: Registered</code></pre></div><div class="cmd"><div class="cmd-h"><span>Terminal · pool quota in sub-canary</span><button class="copy" type="button">Copy</button></div><pre><code>az rest --method get --url &quot;https://management.azure.com/subscriptions/${SUB_CANARY:?set the variables first: see the top of this step}/providers/Microsoft.DevOpsInfrastructure/locations/eastus2/usages?api-version=2024-04-04-preview&quot; --query &quot;value[].{family:name.value, used:currentValue, limit:limit}&quot; -o table | awk &#x27;NR&lt;=2 || $3 &gt; 0&#x27;</code></pre></div><p>Or in the portal: <b>Quotas → Managed DevOps Pools →</b> sub-canary, East US 2. DADSv5 below 4: <b>Request adjustment</b> to 4 (pay-as-you-go is eligible).</p></div></li><li class="todo"><label><input type="checkbox" data-k="s0-ado"> <span>Create the <b>Azure DevOps organization</b> (only the organization)</span></label><div class=todo-d><p>dev.azure.com → sign in with your Zava account → <b>New organization</b> → pick a name (you'll need it in step 1). Then Organization settings → <b>Microsoft Entra</b>: it must be connected to the Zava directory. <b>Don't create a project or repositories</b>: bootstrap does.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s0-pat"> <span>Create a <b>personal access token</b> (PAT), 7 days</span></label><div class=todo-d><p>User settings (top right) → Personal access tokens → <b>+ New Token</b> → your organization → expiry <b>7 days</b> → <b>Custom defined</b> scopes:</p><table class="t"><tr><th>Scope</th><th>Access</th></tr><tr><td>Project and Team</td><td>read, write & manage</td></tr><tr><td>Code</td><td>read, write & manage</td></tr><tr><td>Service Connections</td><td>read, query & manage</td></tr><tr><td>Environment</td><td>read & manage</td></tr><tr><td>Member Entitlement Management</td><td>read & write</td></tr><tr><td>Identity</td><td>read</td></tr><tr><td>Graph</td><td>read</td></tr><tr><td>Agent Pools</td><td>read & manage</td></tr><tr><td>Build</td><td>read & execute</td></tr><tr><td>Variable Groups</td><td>read, create & manage</td></tr><tr><td>Pipeline Resources</td><td>use & manage</td></tr><tr><td>Work Items</td><td>read</td></tr><tr><td>Deployment Groups</td><td>read & manage</td></tr><tr><td>Token Administration</td><td>read & manage</td></tr><tr><td>Tokens</td><td>read & manage</td></tr></table><p>The last four are required by the Azure DevOps Terraform provider (projects, variable groups, group lookups and membership). Without <b>Work Items</b> the project step fails with <i>401 Unauthorized … ms.vss-work.agile</i>.</p><p>Copy it once and keep it only until step 1 (don't save it in a file).</p></div></li><li class="todo"><label><input type="checkbox" data-k="s0-tools"> <span>Check the tools on your Mac</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>terraform version      # 1.14 or newer (the repos pin 1.16.5)
+az version
+git --version
+brew install --cask git-credential-manager   # once: browser sign-in when git pushes to Azure DevOps</code></pre></div></div></li></ol>
+<div class="done-when"><b>Done when</b><ul><li>Global Administrator and Owner on the Tenant Root Group, elevate access off again</li><li><code>sub-platform</code> and <code>sub-canary</code> exist and you have their IDs</li><li>An Azure DevOps organization with no project, and a 7-day PAT</li></ul></div>
+</section><section id="s1"><h2><span class=n>1</span>Bootstrap (phase 1)</h2>
+<div class="chips"><span class="chip where"><b>Where</b> your terminal</span><span class="chip who"><b>Who</b> you; Claude can review the plan with you</span><span class="chip cost"><b>Cost</b> a few cents a day</span><span class="chip needs"><b>Needs</b> step 0</span><span class="chip time"><b>Time</b> about 20 minutes</span></div><div class="env-note"><b>New terminal?</b> Run this first: the commands below use these variables, and a new terminal window or tab starts without them.</div><div class="cmd"><div class="cmd-h"><span>Terminal · variables for this step</span><button class="copy" type="button">Copy</button></div><pre><code>export LZ=&quot;$HOME/LandingZones/zava-lz&quot;
+export TENANT_ID=11111111-1111-4111-8111-111111111111
+export SUB_PLATFORM=22222222-2222-4222-8222-222222222222
+export SUB_CANARY=33333333-3333-4333-8333-333333333333
+export TF_PLUGIN_CACHE_DIR=/tmp/tf-plugin-cache &amp;&amp; mkdir -p &quot;$TF_PLUGIN_CACHE_DIR&quot;
+echo &quot;LZ=$LZ&quot;; echo &quot;TENANT_ID=$TENANT_ID&quot;   # both must print a value</code></pre></div>
+<table class="t"><tr><th>Area</th><th>What bootstrap creates</th></tr><tr><td>State</td><td><code>rg-tfstate-&lt;layer&gt;-eus2-001</code> + one storage account per layer (bootstrap, identity, platform, vending); Entra auth only</td></tr><tr><td>Identities</td><td>10 managed identities (plan + apply for identity, platform canary/prod, vending canary/prod), each federated with its service connection</td></tr><tr><td>Rights</td><td>custom roles at the Tenant Root Group; Owner-like roles on sub-platform and sub-canary; Graph permissions for the identity pipeline</td></tr><tr><td>Azure DevOps</td><td>project <code>zava</code>, the 5 repositories (empty), 10 service connections, environments with approvals on prod, variable groups, pipelines <code>zava-platform-ci</code>, <code>identity</code>, <code>platform</code>, <code>vending</code>, <code>drift</code></td></tr><tr><td>Build agents</td><td>Managed DevOps Pool <code>mdp-devops-eus2-001</code> with its Dev Center and project in <code>rg-devops-pool-eus2-001</code> of <b>sub-canary</b> (billed only while jobs run; platform ADR-0126), and the DevOps spoke VNet in <code>rg-devops-eus2-001</code> of sub-platform (unused until phase 2)</td></tr></table>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s1-tfvars"> <span>Fill in the settings file</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>cd &quot;${LZ:?set the variables first: see the top of this step}/zava-platform/bootstrap&quot;
+cp bootstrap.tfvars.example bootstrap.auto.tfvars
+open -e bootstrap.auto.tfvars   # set subscription_ids.canary and azure_devops_organization_name</code></pre></div></div></li><li class="todo"><label><input type="checkbox" data-k="s1-signin"> <span>Sign in to the platform subscription</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>export TF_DATA_DIR=/tmp/tfdata/bootstrap
+az login --tenant &quot;${TENANT_ID:?set the variables first: see the top of this step}&quot;
+az account set --subscription &quot;${SUB_PLATFORM:?set the variables first: see the top of this step}&quot;
+az account show --query &quot;{subscription:name, tenant:tenantId}&quot; -o table   # must show sub-platform</code></pre></div><p>If <code>az login</code> lists subscriptions to choose from, pick <b>sub-platform</b>.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s1-pat"> <span>Hand over the PAT (one line, run on its own)</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal · the PAT, alone</span><button class="copy" type="button">Copy</button></div><pre><code>printf &quot;Copy the PAT in the browser (copy icon), come back here and press Enter: &quot;; read _; AZDO_PERSONAL_ACCESS_TOKEN=&quot;$(pbpaste | tr -d &quot;[:space:]&quot;)&quot;; pbcopy &lt;/dev/null; if printf %s &quot;$AZDO_PERSONAL_ACCESS_TOKEN&quot; | grep -Eq &quot;^[A-Za-z0-9._~+/=-]{40,}$&quot;; then export AZDO_PERSONAL_ACCESS_TOKEN; echo &quot;PAT received (${#AZDO_PERSONAL_ACCESS_TOKEN} characters). Clipboard cleared.&quot;; else unset AZDO_PERSONAL_ACCESS_TOKEN; echo &quot;No PAT in the clipboard: copy the token in the browser, then run this line again.&quot;; fi</code></pre></div><p>1. Click <b>Copy</b> on this line and paste it into the terminal: it runs and asks you to copy the PAT. 2. In the browser, copy the token (the copy icon next to it). If that window is closed, open the token in <b>User settings → Personal access tokens</b> and choose <b>Regenerate</b>: Azure DevOps shows a token only once. 3. Back in the terminal, press <b>Enter</b>. It prints <i>PAT received (… characters). Clipboard cleared.</i> If it says <i>No PAT in the clipboard</i>, copy the token again and re-run the line. You never paste the PAT itself anywhere; it lives only in this terminal and is gone when you close it.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s1-plan"> <span>Plan (local state for this first run)</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>cp backend_override.tf.example backend_override.tf
+terraform init
+terraform plan -out=tfplan</code></pre></div><p><code>tfplan</code> is a binary file: don't open it in an editor. Read it with these (same terminal):</p><div class="cmd"><div class="cmd-h"><span>Terminal · read the plan</span><button class="copy" type="button">Copy</button></div><pre><code>terraform show -no-color tfplan | grep -E &quot;^  # |^Plan:&quot;                                # one line per resource + the totals
+terraform show -no-color tfplan &gt; /tmp/bootstrap-plan.txt &amp;&amp; code /tmp/bootstrap-plan.txt   # the full plan, outside OneDrive</code></pre></div><p>It should only <b>create</b>: the last line reads <i>Plan: N to add, 0 to change, 0 to destroy</i>. Not sure? Ask Claude to go through it with you.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s1-apply"> <span>Apply</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>terraform apply tfplan</code></pre></div><p><b>The apply stopped with an error?</b> Fix the cause (see <a href='#trouble'>If something goes wrong</a>), then resume in the <b>same folder</b>: don't copy the settings file or <code>backend_override.tf</code> again: the partial state is in <code>terraform.tfstate</code>. Run the variables block and the PAT line if it's a new terminal, then:</p><div class="cmd"><div class="cmd-h"><span>Terminal · resume after a failed apply</span><button class="copy" type="button">Copy</button></div><pre><code>export TF_DATA_DIR=/tmp/tfdata/bootstrap
+terraform init                     # needed whenever the bootstrap code changed since the last init
+terraform plan -out=tfplan
+terraform show -no-color tfplan | grep -E &quot;tainted|must be replaced|will be destroyed|^Plan:&quot;</code></pre></div><p>Read the summary before applying. <code>azuredevops_project.this is tainted</code>: run <code>terraform untaint azuredevops_project.this</code> and plan again (keeps the project). Replacing the failed pool (or moving the Dev Center, project and pool to sub-canary) is expected; any other destroy is not: ask before applying. Then <code>terraform apply tfplan</code>.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s1-migrate"> <span>Move bootstrap's own state into its storage account</span></label><div class=todo-d><p>Wait a few minutes after the apply (the blob role assignment needs time), then:</p><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>terraform output -raw bootstrap_backend_hcl &gt; bootstrap.backend.hcl
+rm backend_override.tf
+terraform init -migrate-state -backend-config=bootstrap.backend.hcl
+rm terraform.tfstate terraform.tfstate.backup</code></pre></div></div></li><li class="todo"><label><input type="checkbox" data-k="s1-outputs"> <span>Look at the outputs you'll need later</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>terraform output azure_devops      # project, repository URLs
+terraform output state_backends    # each layer&#x27;s state settings</code></pre></div></div></li></ol>
+<div class="done-when"><b>Done when</b><ul><li>Azure DevOps shows project <code>zava</code> with 5 empty repositories, service connections and environments</li><li>Azure shows the <code>rg-tfstate-*</code> resource groups and the plan/apply identities in <code>sub-platform</code></li></ul></div>
+</section><section id="s1b"><h2><span class=n>1b</span>Push the code to Azure DevOps</h2>
+<div class="chips"><span class="chip where"><b>Where</b> your terminal, then Azure DevOps</span><span class="chip who"><b>Who</b> you</span><span class="chip cost"><b>Cost</b> none</span><span class="chip needs"><b>Needs</b> step 1</span></div><div class="env-note"><b>New terminal?</b> Run this first: the commands below use these variables, and a new terminal window or tab starts without them.</div><div class="cmd"><div class="cmd-h"><span>Terminal · variables for this step</span><button class="copy" type="button">Copy</button></div><pre><code>export LZ=&quot;$HOME/LandingZones/zava-lz&quot;
+export TENANT_ID=11111111-1111-4111-8111-111111111111
+export SUB_PLATFORM=22222222-2222-4222-8222-222222222222
+export SUB_CANARY=33333333-3333-4333-8333-333333333333
+export TF_PLUGIN_CACHE_DIR=/tmp/tf-plugin-cache &amp;&amp; mkdir -p &quot;$TF_PLUGIN_CACHE_DIR&quot;
+echo &quot;LZ=$LZ&quot;; echo &quot;TENANT_ID=$TENANT_ID&quot;   # both must print a value</code></pre></div>
+<div class="callout warn"><b>A push to <code>main</code> starts the platform pipelines automatically.</b> That's expected: every prod apply waits for your approval. After this push, <b>approve only <code>identity</code></b> (step 2) and <b>cancel</b> the <code>platform</code> and <code>vending</code> runs (Pipelines → Runs → the run → Cancel). Don't push <code>develop</code> yet: on <code>develop</code> the canary layers apply <b>without</b> approval.</div>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s1b-push"> <span>Push the five folders, <code>main</code> only</span></label><div class=todo-d><p>The first push opens a browser sign-in (Git Credential Manager). The loop stops if a local-only file is staged.</p><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>ORG=&lt;your-azure-devops-organization&gt;
+for r in zava-platform zava-ai-platform zava-ai-gateway-config zava-agent-portal zava-staff-knowledge-assistant; do
+  cd &quot;${LZ:?set the variables first: see the top of this step}/$r&quot; || break
+  git init -b main
+  git add -A
+  if git diff --cached --name-only | grep -E &#x27;\.tfstate|\.auto\.tfvars|\.terraform/|backend\.hcl|tfplan&#x27;; then
+    echo &quot;STOP: a local file is staged in $r&quot;; break
+  fi
+  git commit -qm &quot;Initial import&quot;
+  git remote add origin &quot;https://dev.azure.com/$ORG/zava/_git/$r&quot;
+  git push -u origin main
+done</code></pre></div></div></li><li class="todo"><label><input type="checkbox" data-k="s1b-cancel"> <span>Cancel the <code>platform</code> and <code>vending</code> runs the push started</span></label><div class=todo-d><p>Azure DevOps → Pipelines → <b>Runs</b>: keep <code>identity</code> (step 2) and <code>zava-platform-ci</code>; cancel the others. The <code>vending</code> plan would stop on placeholder subscription IDs anyway.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s1b-drift"> <span>Pause the nightly <code>drift</code> pipeline until step 5</span></label><div class=todo-d><p>Pipelines → drift → ⋯ → Settings → <b>Disabled</b>. Until the layers exist, every nightly plan would report them as drift.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s1b-default"> <span>Delete the default repository named <code>zava</code></span></label><div class=todo-d><p>Project settings → Repositories → zava → ⋯ → <b>Delete</b> (Azure DevOps creates it with the project).</p></div></li><li class="todo"><label><input type="checkbox" data-k="s1b-revoke"> <span><b>Revoke the PAT</b></span></label><div class=todo-d><p>User settings → Personal access tokens → <b>Revoke</b>.</p></div></li></ol>
+<div class="done-when"><b>Done when</b><ul><li>Each of the 5 repositories in Azure DevOps shows its files on <code>main</code></li><li>Only the <code>identity</code> run is waiting for approval; the PAT is revoked</li></ul></div>
+</section><section id="s2"><h2><span class=n>2</span>Identity layer</h2>
+<div class="chips"><span class="chip where"><b>Where</b> Azure DevOps (pipeline <code>identity</code>)</span><span class="chip who"><b>Who</b> you approve</span><span class="chip cost"><b>Cost</b> none</span><span class="chip needs"><b>Needs</b> step 1b</span><span class="chip time"><b>Time</b> 10 minutes</span></div>
+<p>Creates the 10 persona groups and the app registrations <code>app-aigw-dev/prod</code> (the gateway's app roles,
+e.g. <code>Model.Invoke</code>) and <code>app-portal-dev/prod</code>. It runs as the pipeline identity so the pipeline owns
+what it creates: <b>never apply this layer locally as yourself</b>.</p>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s2-plan"> <span>Open the <code>identity</code> run and read the plan</span></label><div class=todo-d><p>Pipelines → Runs → <b>identity</b> → the plan stage's <b>Summary</b> tab. If no run started: Pipelines → identity → Run pipeline → branch main → <b>Run</b>.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s2-approve"> <span>Approve the apply</span></label><div class=todo-d><p>The apply stage shows <b>Review</b> → <b>Approve</b>.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s2-check"> <span>Check the groups and apps in Entra</span></label><div class=todo-d><p>Entra → <b>Groups</b>: <code>Platform-Owners</code>, <code>Network-Ops</code>, <code>AI-Platform-Ops</code>, … Entra → <b>App registrations</b>: <code>app-aigw-dev</code>, <code>app-aigw-prod</code>, <code>app-portal-dev</code>, <code>app-portal-prod</code>.</p><p>Group members come from <code>identity/environments/prod/identity.tfvars</code>: change them by pull request, not in the portal.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s2-approvers"> <span>Move the prod approvals from you to <code>Platform-Owners</code></span></label><div class=todo-d><p>Project settings → Environments → identity-prod / platform-prod / vending-prod → Approvals and checks → <b>Approvals</b> → replace your user with the <code>Platform-Owners</code> group.</p></div></li></ol>
+<div class="done-when"><b>Done when</b><ul><li>The groups and the four app registrations exist</li><li>The identity run is green</li></ul></div>
+</section><section id="s3"><h2><span class=n>3</span>Platform: policy, logs, hub network</h2>
+<div class="chips"><span class="chip where"><b>Where</b> your editor + Azure DevOps (pipeline <code>platform</code>)</span><span class="chip who"><b>Who</b> you approve</span><span class="chip cost"><b>Cost</b> <b>≈ $19/day from connectivity</b></span><span class="chip needs"><b>Needs</b> step 2</span><span class="chip time"><b>Time</b> about 1 hour</span></div><div class="env-note"><b>New terminal?</b> Run this first: the commands below use these variables, and a new terminal window or tab starts without them.</div><div class="cmd"><div class="cmd-h"><span>Terminal · variables for this step</span><button class="copy" type="button">Copy</button></div><pre><code>export LZ=&quot;$HOME/LandingZones/zava-lz&quot;
+export TENANT_ID=11111111-1111-4111-8111-111111111111
+export SUB_PLATFORM=22222222-2222-4222-8222-222222222222
+export SUB_CANARY=33333333-3333-4333-8333-333333333333
+export TF_PLUGIN_CACHE_DIR=/tmp/tf-plugin-cache &amp;&amp; mkdir -p &quot;$TF_PLUGIN_CACHE_DIR&quot;
+echo &quot;LZ=$LZ&quot;; echo &quot;TENANT_ID=$TENANT_ID&quot;   # both must print a value</code></pre></div>
+<p>Management groups and policy (canary, then prod), the central log workspace, then the hub network. Policies start in
+<code>DoNotEnforce</code>: they report but don't block.</p>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s3-ids"> <span>Fill in the persona group IDs</span></label><div class=todo-d><p>Print them, then paste the lines into <code>persona_group_object_ids</code> in <code>platform/environments/canary/governance.tfvars</code>, <code>prod/governance.tfvars</code> and <code>prod/connectivity.tfvars</code>:</p><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>for g in Platform-Owners Platform-Contributors Network-Ops Security-Ops AI-Platform-Ops FinOps-Readers Auditors; do
+  printf &#x27;  &quot;%s&quot; = &quot;%s&quot;\n&#x27; &quot;$g&quot; &quot;$(az ad group show --group &quot;$g&quot; --query id -o tsv)&quot;
+done</code></pre></div></div></li><li class="todo"><label><input type="checkbox" data-k="s3-mail"> <span>Set the alert mailboxes</span></label><div class=todo-d><p><code>alert_email_addresses</code> (prod <code>governance.tfvars</code> and <code>management.tfvars</code>) and <code>security_contact_email</code> (prod <code>governance.tfvars</code>). Shared mailboxes only.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s3-develop"> <span>Push <code>develop</code>: canary governance applies (no approval)</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>cd &quot;${LZ:?set the variables first: see the top of this step}/zava-platform&quot;
+git checkout -b develop
+git commit -am &quot;Platform: persona groups and alert mailboxes&quot;
+git push -u origin develop</code></pre></div><p>Check: portal → <b>Management groups</b> shows the <code>zava-canary</code> tree.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s3-main"> <span>Pull request <code>develop</code> → <code>main</code>, then approve each prod apply</span></label><div class=todo-d><p>Repos → Pull requests → New → develop into main → <b>Complete</b>. The <code>platform</code> run on main plans and applies <b>governance → management → connectivity</b>, each after your approval. Connectivity starts the daily cost.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s3-check"> <span>Check what was built</span></label><div class=todo-d><p>Management group tree <code>zava</code>; workspace <code>log-mgmt-eus2-001</code>; <code>vnet-hub-eus2-001</code>, <code>afw-hub-eus2-001</code>, <code>dnspr-hub-eus2-001</code>.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s3-branch"> <span>Turn on branch policies (now that <code>develop</code> exists)</span></label><div class=todo-d><p>Create a fresh 7-day PAT (same scopes), set <code>enable_branch_policies = true</code> in <code>bootstrap.auto.tfvars</code>, then run these three blocks one at a time:</p><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>cd &quot;${LZ:?set the variables first: see the top of this step}/zava-platform/bootstrap&quot;
+export TF_DATA_DIR=/tmp/tfdata/bootstrap</code></pre></div><div class="cmd"><div class="cmd-h"><span>Terminal · the PAT, alone</span><button class="copy" type="button">Copy</button></div><pre><code>printf &quot;Copy the PAT in the browser (copy icon), come back here and press Enter: &quot;; read _; AZDO_PERSONAL_ACCESS_TOKEN=&quot;$(pbpaste | tr -d &quot;[:space:]&quot;)&quot;; pbcopy &lt;/dev/null; if printf %s &quot;$AZDO_PERSONAL_ACCESS_TOKEN&quot; | grep -Eq &quot;^[A-Za-z0-9._~+/=-]{40,}$&quot;; then export AZDO_PERSONAL_ACCESS_TOKEN; echo &quot;PAT received (${#AZDO_PERSONAL_ACCESS_TOKEN} characters). Clipboard cleared.&quot;; else unset AZDO_PERSONAL_ACCESS_TOKEN; echo &quot;No PAT in the clipboard: copy the token in the browser, then run this line again.&quot;; fi</code></pre></div><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>terraform init -backend-config=bootstrap.backend.hcl
+terraform plan -out=tfplan &amp;&amp; terraform apply tfplan</code></pre></div><p>Revoke the PAT again. From now on changes reach <code>develop</code> and <code>main</code> by pull request.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s3-enforce"> <span>Later, before the gateway: switch policy enforcement on</span></label><div class=todo-d><p><code>policy_enforcement_mode = "Default"</code> in <code>canary/governance.tfvars</code> first, check compliance in the portal, then the same in <code>prod/governance.tfvars</code> (platform ADR-0030). Exemptions in <code>prod/governance.tfvars</code> are uncommented after vending.</p></div></li></ol>
+<div class="done-when"><b>Done when</b><ul><li>Both management group trees exist; the hub, firewall and DNS resolver are running</li><li>Branch policies protect <code>develop</code> and <code>main</code></li></ul></div>
+</section><section id="s4"><h2><span class=n>4</span>Entra audit logs</h2>
+<div class="chips"><span class="chip where"><b>Where</b> Entra admin center</span><span class="chip who"><b>Who</b> you</span><span class="chip cost"><b>Cost</b> a little log volume (inside the 1 GB/day cap)</span><span class="chip needs"><b>Needs</b> step 3</span><span class="chip time"><b>Time</b> 5 minutes</span></div>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s4-diag"> <span>Send Entra audit logs to the central workspace</span></label><div class=todo-d><p>entra.microsoft.com → Identity → Monitoring &amp; health → Diagnostic settings → <b>+ Add diagnostic setting</b> → name <code>diag-entra-log-mgmt-eus2-001</code> → tick <b>AuditLogs</b> → <b>Send to Log Analytics workspace</b> → <code>sub-platform</code> / <code>log-mgmt-eus2-001</code> → Save. (Sign-in logs need Entra ID P1; not on Free.)</p></div></li><li class="todo"><label><input type="checkbox" data-k="s4-check"> <span>After 15 minutes, check the logs arrive</span></label><div class=todo-d><p>In the workspace's <b>Logs</b>: <code>AuditLogs | take 10</code>.</p></div></li></ol>
+</section><section id="s5"><h2><span class=n>5</span>Vending: the landing-zone subscriptions</h2>
+<div class="chips"><span class="chip where"><b>Where</b> Azure portal + Azure DevOps (pipeline <code>vending</code>)</span><span class="chip who"><b>Who</b> you approve</span><span class="chip cost"><b>Cost</b> budgets and empty spokes: about nothing</span><span class="chip needs"><b>Needs</b> step 3</span><span class="chip time"><b>Time</b> 30 minutes</span></div><div class="env-note"><b>New terminal?</b> Run this first: the commands below use these variables, and a new terminal window or tab starts without them.</div><div class="cmd"><div class="cmd-h"><span>Terminal · variables for this step</span><button class="copy" type="button">Copy</button></div><pre><code>export LZ=&quot;$HOME/LandingZones/zava-lz&quot;
+export TENANT_ID=11111111-1111-4111-8111-111111111111
+export SUB_PLATFORM=22222222-2222-4222-8222-222222222222
+export SUB_CANARY=33333333-3333-4333-8333-333333333333
+export TF_PLUGIN_CACHE_DIR=/tmp/tf-plugin-cache &amp;&amp; mkdir -p &quot;$TF_PLUGIN_CACHE_DIR&quot;
+echo &quot;LZ=$LZ&quot;; echo &quot;TENANT_ID=$TENANT_ID&quot;   # both must print a value</code></pre></div>
+<p>Vending adopts subscriptions you create by hand and gives each its landing-zone shape: name, management group, tags,
+budget, spoke VNet peered to the hub, state, plan/apply identities, service connections, environment and variable group.</p>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s5-subs"> <span>Create the five landing-zone subscriptions</span></label><div class=todo-d><p>As in step 0 (Customer Agreement, plan <b>Microsoft Azure Plan</b>); vending renames them. One each for <code>aigw-dev</code>, <code>aigw-prod</code>, <code>ska-dev</code>, <code>ska-prod</code> and <code>portal</code> (dev + prod share it). List the IDs:</p><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>az account list --refresh --query &quot;[?tenantId==&#x27;${TENANT_ID:?set the variables first: see the top of this step}&#x27;].{name:name, id:id}&quot; -o table</code></pre></div></div></li><li class="todo"><label><input type="checkbox" data-k="s5-ids"> <span>Write each ID into its definition file</span></label><div class=todo-d><p><code>vending/environments/prod/landing-zones/&lt;name&gt;.yaml</code> → <code>subscription.id</code>; <code>vending/environments/canary/landing-zones/canary.yaml</code> → the <code>sub-canary</code> ID. Also <code>azure_devops.organization_name</code> in both <code>vending.tfvars</code>. Find the spots:</p><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>grep -rn &#x27;id: &quot;&#x27; &quot;${LZ:?set the variables first: see the top of this step}/zava-platform/vending/environments&quot;/*/landing-zones/
+grep -n organization_name &quot;${LZ:?set the variables first: see the top of this step}/zava-platform/vending/environments&quot;/*/vending.tfvars</code></pre></div></div></li><li class="todo"><label><input type="checkbox" data-k="s5-run"> <span>Canary from <code>develop</code>, then prod from <code>main</code></span></label><div class=todo-d><p>Commit on <code>develop</code> → pull request → the <code>vending</code> run applies canary. Then pull request <code>develop</code> → <code>main</code> → approve the prod apply.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s5-check"> <span>Check the landing zones</span></label><div class=todo-d><p>Subscriptions renamed <code>sub-aigw-dev</code> … and placed in their management groups; spokes <code>vnet-aigw-dev-eus2-001</code> …; in Azure DevOps new service connections <code>sc-aigw-dev-plan</code> …, variable groups <code>vg-aigw-dev</code> …, environments <code>aigw-dev</code> ….</p></div></li><li class="todo"><label><input type="checkbox" data-k="s5-drift"> <span>Turn the <code>drift</code> pipeline back on</span></label><div class=todo-d><p>Pipelines → drift → ⋯ → Settings → <b>Enabled</b>.</p></div></li></ol>
+<p>Now fill in the values vending made known: <a href="#values">Values you fill in along the way</a>.</p>
+</section><section id="s6"><h2><span class=n>6</span>Bootstrap phase 2 (private pipelines)</h2>
+<div class="chips"><span class="chip where"><b>Where</b> your terminal</span><span class="chip who"><b>Who</b> Claude writes the code, you run it</span><span class="chip cost"><b>Cost</b> small (private endpoints, peering)</span><span class="chip needs"><b>Needs</b> step 3</span></div>
+<div class="callout warn"><b>Not written yet.</b> Phase 2 is added once the hub exists. When you reach this step, ask Claude to write it; then you run it from <code>zava-platform/bootstrap</code> like step 1 (plan → read → apply).</div>
+<p>What it will do (platform ADR-0083): peer the DevOps spoke to the hub with a route to the firewall and the hub DNS
+resolver; attach the Managed DevOps Pool to the agents subnet; add private endpoints for the state accounts; then turn
+their public access off. After it, pipeline jobs run inside your network, which the knowledge assistant's release
+(step 9) needs to reach its private endpoints.</p>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s6-done"> <span>Phase 2 written, planned and applied</span></label></li></ol>
+</section><section id="s7"><h2><span class=n>7</span>Identity assignments (admin, local)</h2>
+<div class="chips"><span class="chip where"><b>Where</b> your terminal, as administrator</span><span class="chip who"><b>Who</b> you</span><span class="chip cost"><b>Cost</b> none</span><span class="chip needs"><b>Needs</b> step 5</span><span class="chip time"><b>Time</b> 10 minutes</span></div><div class="env-note"><b>New terminal?</b> Run this first: the commands below use these variables, and a new terminal window or tab starts without them.</div><div class="cmd"><div class="cmd-h"><span>Terminal · variables for this step</span><button class="copy" type="button">Copy</button></div><pre><code>export LZ=&quot;$HOME/LandingZones/zava-lz&quot;
+export TENANT_ID=11111111-1111-4111-8111-111111111111
+export SUB_PLATFORM=22222222-2222-4222-8222-222222222222
+export SUB_CANARY=33333333-3333-4333-8333-333333333333
+export TF_PLUGIN_CACHE_DIR=/tmp/tf-plugin-cache &amp;&amp; mkdir -p &quot;$TF_PLUGIN_CACHE_DIR&quot;
+echo &quot;LZ=$LZ&quot;; echo &quot;TENANT_ID=$TENANT_ID&quot;   # both must print a value</code></pre></div>
+<p>Every app role assignment, run with your own sign-in (the identity pipeline can't assign app roles). You run this root
+<b>several times</b>: now (Graph read for the gateway's pipeline identities), after step 9 (the assistant's identities
+get <code>Model.Invoke</code>) and after step 10 (portal users).</p>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s7-run"> <span>Run the assignments root</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>cd &quot;${LZ:?set the variables first: see the top of this step}/zava-platform/identity/assignments&quot;
+export TF_DATA_DIR=/tmp/tfdata/identity-assignments
+cp assignments.tfvars.example assignments.auto.tfvars   # fill in: tenant_id, graph_application_readers (and later gateway_role_assignments)
+TF_DATA_DIR=/tmp/tfdata/bootstrap terraform -chdir=&quot;${LZ:?set the variables first: see the top of this step}/zava-platform/bootstrap&quot; output -json state_backends \
+  | python3 -c &#x27;import json,sys; b=json.load(sys.stdin)[&quot;identity-prod&quot;]; print(&quot;\n&quot;.join(f&quot;{k} = {json.dumps(v)}&quot; for k,v in b.items() if k!=&quot;key&quot;))&#x27; \
+  &gt; identity.backend.hcl
+terraform init -backend-config=identity.backend.hcl -backend-config=key=assignments.tfstate
+terraform plan -out=tfplan &amp;&amp; terraform apply tfplan</code></pre></div></div></li><li class="todo"><label><input type="checkbox" data-k="s7-later"> <span>Come back after steps 9 and 10</span></label><div class=todo-d><p>Add the new identities to <code>gateway_role_assignments</code> in <code>assignments.auto.tfvars</code> and run the plan/apply lines again (same terminal variables).</p></div></li></ol>
+</section><section id="s8"><h2><span class=n>8</span>AI gateway (dev)</h2>
+<div class="chips"><span class="chip where"><b>Where</b> Azure DevOps (pipeline <code>gateway</code>)</span><span class="chip who"><b>Who</b> you</span><span class="chip cost"><b>Cost</b> ≈ $10/day</span><span class="chip needs"><b>Needs</b> steps 5, 6, 7</span><span class="chip time"><b>Time</b> about 1 hour (APIM takes 30–45 minutes)</span></div><div class="env-note"><b>New terminal?</b> Run this first: the commands below use these variables, and a new terminal window or tab starts without them.</div><div class="cmd"><div class="cmd-h"><span>Terminal · variables for this step</span><button class="copy" type="button">Copy</button></div><pre><code>export LZ=&quot;$HOME/LandingZones/zava-lz&quot;
+export TENANT_ID=11111111-1111-4111-8111-111111111111
+export SUB_PLATFORM=22222222-2222-4222-8222-222222222222
+export SUB_CANARY=33333333-3333-4333-8333-333333333333
+export TF_PLUGIN_CACHE_DIR=/tmp/tf-plugin-cache &amp;&amp; mkdir -p &quot;$TF_PLUGIN_CACHE_DIR&quot;
+echo &quot;LZ=$LZ&quot;; echo &quot;TENANT_ID=$TENANT_ID&quot;   # both must print a value</code></pre></div>
+<p>The AI gateway for dev: network → platform (APIM, Foundry, Key Vault, Event Hub, Cosmos DB, Logic App) → gateway-config
+→ LLM backends → access contracts.</p>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s8-defs"> <span>Create the gateway's pipeline definitions (once)</span></label><div class=todo-d><p>Pipelines → New pipeline → Azure Repos Git → zava-ai-platform → <b>Existing Azure Pipelines YAML file</b> → pick the file → <b>Save</b> (not Run) → ⋯ → <b>Rename/move</b>. Default branch <code>main</code>.</p><table class="t"><tr><th>Name</th><th>Repository</th><th>YAML</th></tr><tr><td><code>gateway</code></td><td>zava-ai-platform</td><td><code>/pipelines/gateway.yml</code></td></tr><tr><td><code>zava-ai-platform-ci</code></td><td>zava-ai-platform</td><td><code>/pipelines/ci.yml</code></td></tr><tr><td><code>gateway-drift</code></td><td>zava-ai-platform</td><td><code>/pipelines/drift.yml</code></td></tr><tr><td><code>zava-ai-gateway-config-ci</code></td><td>zava-ai-gateway-config</td><td><code>/pipelines/ci.yml</code></td></tr></table></div></li><li class="todo"><label><input type="checkbox" data-k="s8-develop"> <span>Create <code>develop</code> in both gateway repositories: the dev run starts</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>cd &quot;${LZ:?set the variables first: see the top of this step}/zava-ai-gateway-config&quot; &amp;&amp; git push origin main:develop
+cd &quot;${LZ:?set the variables first: see the top of this step}/zava-ai-platform&quot; &amp;&amp; git push origin main:develop</code></pre></div><p>First run: <b>This pipeline needs permission to access a resource</b> → <b>Permit</b> each one (agent pool, the <code>zava-platform</code> and config repositories, <code>vg-aigw-dev</code>, <code>sc-aigw-dev-plan|apply</code>, environment <code>aigw-dev</code>).</p></div></li><li class="todo"><label><input type="checkbox" data-k="s8-watch"> <span>Watch the stages finish</span></label><div class=todo-d><p><code>network</code> → <code>platform</code> (the long one) → <code>gateway_config</code> → <code>llm_backend_onboarding</code> → <code>access_contracts</code>. A failed stage after a transient Azure error: <b>Rerun failed jobs</b>.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s8-check"> <span>Note the gateway's names</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>az resource list --subscription &lt;sub-aigw-dev ID&gt; --resource-type Microsoft.ApiManagement/service --query &quot;[].name&quot; -o tsv
+az resource list --subscription &lt;sub-aigw-dev ID&gt; --resource-type Microsoft.KeyVault/vaults --query &quot;[].name&quot; -o tsv</code></pre></div><p>The 4-character suffix (<code>apim-aigw-dev-eus2-&lt;sfx&gt;</code>) is needed in step 9.</p></div></li></ol>
+</section><section id="s9"><h2><span class=n>9</span>Staff knowledge assistant (dev)</h2>
+<div class="chips"><span class="chip where"><b>Where</b> your editor + Azure DevOps (<code>ska-infra</code>, <code>ska-release</code>)</span><span class="chip who"><b>Who</b> you</span><span class="chip cost"><b>Cost</b> ≈ $6.50/day</span><span class="chip needs"><b>Needs</b> step 8</span><span class="chip time"><b>Time</b> about 45 minutes</span></div><div class="env-note"><b>New terminal?</b> Run this first: the commands below use these variables, and a new terminal window or tab starts without them.</div><div class="cmd"><div class="cmd-h"><span>Terminal · variables for this step</span><button class="copy" type="button">Copy</button></div><pre><code>export LZ=&quot;$HOME/LandingZones/zava-lz&quot;
+export TENANT_ID=11111111-1111-4111-8111-111111111111
+export SUB_PLATFORM=22222222-2222-4222-8222-222222222222
+export SUB_CANARY=33333333-3333-4333-8333-333333333333
+export TF_PLUGIN_CACHE_DIR=/tmp/tf-plugin-cache &amp;&amp; mkdir -p &quot;$TF_PLUGIN_CACHE_DIR&quot;
+echo &quot;LZ=$LZ&quot;; echo &quot;TENANT_ID=$TENANT_ID&quot;   # both must print a value</code></pre></div>
+<p>The agent landing zone (Foundry, AI Search, Cosmos DB, storage, private endpoints), then the release: documents and
+search index, the agent, and the evaluation gate.</p>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s9-values"> <span>Fill in the gateway values</span></label><div class=todo-d><p><code>pipelines/variables/dev.yml</code> → <code>AIGW_KEY_VAULT_NAME</code>; <code>infra/environments/dev/infra.tfvars</code> → <code>ai_gateway_endpoint</code> and <code>ai_gateway_audience</code>. The audience is <code>api://</code> + the client ID of <code>app-aigw-dev</code>:</p><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>echo &quot;api://$(az ad app list --display-name app-aigw-dev --query &quot;[0].appId&quot; -o tsv)&quot;</code></pre></div></div></li><li class="todo"><label><input type="checkbox" data-k="s9-reader"> <span>Let the assistant's pipeline read its contract keys</span></label><div class=todo-d><p>Put the object ID of <code>id-ska-plan-dev-eus2-001</code> into <code>secret_reader_principal_ids</code> of <code>zava-ai-gateway-config/dev/access-contracts/ska-*.tfvars</code>, then re-run <code>gateway</code> on <code>develop</code>:</p><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>az identity list --subscription &lt;sub-ska-dev ID&gt; --query &quot;[?name==&#x27;id-ska-plan-dev-eus2-001&#x27;].principalId&quot; -o tsv</code></pre></div></div></li><li class="todo"><label><input type="checkbox" data-k="s9-defs"> <span>Create the assistant's pipeline definitions</span></label><div class=todo-d><table class="t"><tr><th>Name</th><th>YAML</th></tr><tr><td><code>ska-ci</code></td><td><code>/pipelines/ci.yml</code></td></tr><tr><td><code>ska-infra</code> (exactly this name: the release triggers on it)</td><td><code>/pipelines/infra.yml</code></td></tr><tr><td><code>ska-release</code></td><td><code>/pipelines/release.yml</code></td></tr></table></div></li><li class="todo"><label><input type="checkbox" data-k="s9-infra"> <span>Push <code>develop</code>: <code>ska-infra</code> builds the landing zone</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>cd &quot;${LZ:?set the variables first: see the top of this step}/zava-staff-knowledge-assistant&quot; &amp;&amp; git checkout -b develop &amp;&amp; git commit -am &quot;Gateway values for dev&quot; &amp;&amp; git push -u origin develop</code></pre></div><p>Permit the resources on the first run, as in step 8.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s9-roles"> <span>Give the project and AI Search identities <code>Model.Invoke</code> (step 7 again)</span></label><div class=todo-d><p>Object IDs: portal → the Foundry project proj-ska-assistant-dev-eus2-001 → <b>Identity</b> and the AI Search service srch-ska-dev-… → <b>Identity</b>. Add <code>ska-dev-project</code> and <code>ska-dev-search</code> to <code>gateway_role_assignments</code> (see <code>assignments.tfvars.example</code>), then plan/apply.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s9-release"> <span>Run <code>ska-release</code> on <code>develop</code></span></label><div class=todo-d><p>Pipelines → ska-release → Run pipeline → <b>branch develop</b>. It uploads the documents, builds the search index (keyword + semantic for now: <code>vectorisation: none</code>), deploys the agent and runs the evaluation.</p></div></li></ol>
+<div class="done-when"><b>Done when</b><ul><li>The release log shows the smoke query found its document and the evaluation gate passed</li><li>The agent <code>ska-staff-knowledge-assistant</code> answers in the Foundry portal's playground</li></ul></div>
+</section><section id="s10"><h2><span class=n>10</span>Agent portal (dev)</h2>
+<div class="chips"><span class="chip where"><b>Where</b> Azure DevOps (pipeline <code>portal</code>) + pull requests</span><span class="chip who"><b>Who</b> you</span><span class="chip cost"><b>Cost</b> small</span><span class="chip needs"><b>Needs</b> step 8</span><span class="chip time"><b>Time</b> about 1 hour</span></div><div class="env-note"><b>New terminal?</b> Run this first: the commands below use these variables, and a new terminal window or tab starts without them.</div><div class="cmd"><div class="cmd-h"><span>Terminal · variables for this step</span><button class="copy" type="button">Copy</button></div><pre><code>export LZ=&quot;$HOME/LandingZones/zava-lz&quot;
+export TENANT_ID=11111111-1111-4111-8111-111111111111
+export SUB_PLATFORM=22222222-2222-4222-8222-222222222222
+export SUB_CANARY=33333333-3333-4333-8333-333333333333
+export TF_PLUGIN_CACHE_DIR=/tmp/tf-plugin-cache &amp;&amp; mkdir -p &quot;$TF_PLUGIN_CACHE_DIR&quot;
+echo &quot;LZ=$LZ&quot;; echo &quot;TENANT_ID=$TENANT_ID&quot;   # both must print a value</code></pre></div>
+<p>The staff-facing web app. It needs two passes: the first creates the app and its identity; after you register those
+in Entra and the gateway, the second makes sign-in work.</p>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s10-defs"> <span>Create the portal's pipeline definitions</span></label><div class=todo-d><table class="t"><tr><th>Name</th><th>YAML</th></tr><tr><td><code>zava-agent-portal-ci</code></td><td><code>/pipelines/ci.yml</code></td></tr><tr><td><code>portal</code></td><td><code>/pipelines/portal.yml</code></td></tr></table></div></li><li class="todo"><label><input type="checkbox" data-k="s10-first"> <span>Push <code>develop</code>: the first pass creates the app</span></label><div class=todo-d><div class="cmd"><div class="cmd-h"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>cd &quot;${LZ:?set the variables first: see the top of this step}/zava-agent-portal&quot; &amp;&amp; git push origin main:develop</code></pre></div><p>Permit the resources. The deploy stage runs too, but sign-in works only after the next steps.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s10-register"> <span>Register the app's addresses and identity</span></label><div class=todo-d><p>By pull request: <code>zava-platform/identity/environments/prod/identity.tfvars</code> → <code>portal_redirect_uris</code> (the Static Web App host) and <code>portal_backend_identities</code> (the backend's principal); <code>zava-ai-gateway-config/dev/platform.tfvars</code> → <code>api_center_reader_principal_ids</code>, <code>secret_reader_principal_ids</code> and the <code>portal-backend</code> contract. Then step 7 again for the portal users. Details: <code>zava-agent-portal/docs/handover-to-platform.md</code>.</p></div></li><li class="todo"><label><input type="checkbox" data-k="s10-second"> <span>Run <code>portal</code> on <code>develop</code> again, then sign in</span></label><div class=todo-d><p>Open the Static Web App's URL and sign in as a member of <code>Agent-Portal-Users</code>.</p></div></li></ol>
+</section><section id="s11"><h2><span class=n>11</span>Prod (optional)</h2>
+<div class="chips"><span class="chip where"><b>Where</b> the same pipelines from <code>main</code></span><span class="chip who"><b>Who</b> you approve</span><span class="chip cost"><b>Cost</b> ≈ $40/day more (APIM StandardV2 …)</span><span class="chip needs"><b>Needs</b> step 10</span></div>
+<p>Prod is optional for the lab and runs only on demand. Pull request <code>develop</code> → <code>main</code> in each repository,
+in the same order as dev (gateway → knowledge assistant → portal), approving each prod stage. Fill the prod values from
+<a href="#values">Values you fill in along the way</a> first.</p>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="s11-done"> <span>Prod built (or skipped on purpose)</span></label></li></ol>
+</section><section id="down"><h2><span class=n>T</span>Teardown (same day)</h2>
+<div class="chips"><span class="chip where"><b>Where</b> Azure DevOps</span><span class="chip who"><b>Who</b> you</span><span class="chip cost"><b>Cost</b> stops the daily cost</span><span class="chip needs"><b>Needs</b> the same day you built</span></div>
+<p>Run with parameters: Pipelines → the pipeline → Run pipeline → branch → set action = destroy → <b>Run</b>.
+Protected resources (resource groups, Key Vaults, workspaces, VNets, identities, APIM, Foundry, Cosmos DB) are deleted only
+when <b>Allow deleting protected resources</b> is ticked.</p>
+<table class="t"><tr><th>#</th><th>What</th><th>How</th></tr><tr><td>0</td><td>Agent portal (prod, then dev)</td><td><code>portal</code> → Run pipeline → <code>action: destroy</code></td></tr><tr><td>1</td><td>Knowledge assistant (prod, then dev)</td><td><code>ska-infra</code> → <code>action: destroy</code></td></tr><tr><td>2</td><td>Gateway (prod from <code>main</code>, then dev from <code>develop</code>)</td><td><code>gateway</code> → <code>action: destroy</code>, tick <b>Allow deleting protected resources</b></td></tr><tr><td>3</td><td>Hub switches off</td><td><code>enable_firewall</code>, <code>enable_dns_resolver</code>, <code>enable_bastion</code>, <code>enable_jumpbox</code> = <code>false</code> in <code>platform/environments/prod/connectivity.tfvars</code> → pull request to <code>main</code> → approve <code>platform</code></td></tr></table>
+<p><b>Kept on purpose</b> (cheap or free): management groups and policy, Entra groups and apps, vending (subscriptions,
+spokes, state, identities, service connections), bootstrap, the central workspace, the hub VNet, private DNS zones,
+AMPLS and the IP pools. The hub is switched off, not destroyed: spokes peer with it.</p>
+<div class="callout">A destroy stage failed? That's common with transient Azure errors: run the pipeline again. Stacks already destroyed plan no changes and are skipped.</div>
+<ol class="todos"><li class="todo"><label><input type="checkbox" data-k="down-done"> <span>Torn down; the next day, check the cost in Cost Management</span></label></li></ol>
+</section><section id="rebuild"><h2><span class=n>R</span>Rebuild</h2>
+<ol><li>Hub switches back to <code>true</code> (pull request → <code>platform</code>).</li>
+<li>Gateway, knowledge assistant and portal as in steps 8–10. Names stay the same: APIM and Foundry were purged on destroy;
+Key Vaults and workspaces are recovered by name.</li>
+<li>Step 7 again if identities were recreated (their object IDs change).</li></ol>
+</section><section id="values"><h2>Values you fill in along the way</h2><table class="t"><tr><th>Known after</th><th>Value</th><th>Put it in</th></tr><tr><td>vending (5)</td><td>object ID of <code>id-ska-plan-&lt;env&gt;-eus2-001</code></td><td><code>zava-ai-gateway-config/&lt;env&gt;/access-contracts/ska-*.tfvars</code> → <code>secret_reader_principal_ids</code></td></tr><tr><td>vending (5)</td><td>the spokes' /22 ranges</td><td>narrow <code>@nonprod</code> / <code>@prod</code> in <code>platform/connectivity/firewall-rules/portal.yaml</code> and <code>ska.yaml</code></td></tr><tr><td>gateway (8)</td><td>Key Vault name, gateway endpoint</td><td><code>zava-staff-knowledge-assistant/pipelines/variables/&lt;env&gt;.yml</code>, <code>infra/environments/&lt;env&gt;/infra.tfvars</code></td></tr><tr><td>identity (2)</td><td>client ID of <code>app-aigw-&lt;env&gt;</code></td><td><code>infra/environments/&lt;env&gt;/infra.tfvars</code> → <code>ai_gateway_audience = "api://&lt;client id&gt;"</code></td></tr><tr><td>knowledge assistant infra (9)</td><td>Foundry project and AI Search principals</td><td><code>identity/assignments</code> → <code>gateway_role_assignments</code> (<code>Model.Invoke</code>)</td></tr><tr><td>portal infra (10)</td><td>Static Web App host, backend principal</td><td><code>identity/environments/prod/identity.tfvars</code> (<code>portal_redirect_uris</code>, <code>portal_backend_identities</code>)</td></tr><tr><td>portal infra (10)</td><td>backend principal</td><td>gateway-config <code>&lt;env&gt;/platform.tfvars</code> → <code>api_center_reader_principal_ids</code>, <code>secret_reader_principal_ids</code></td></tr></table></section><section id="defs"><h2>Pipeline definitions</h2>
+<table class="t"><tr><th>Repository</th><th>Pipelines</th><th>Created</th></tr><tr><td>zava-platform</td><td><code>zava-platform-ci</code>, <code>identity</code>, <code>platform</code>, <code>vending</code>, <code>drift</code></td><td>created by bootstrap</td></tr><tr><td>zava-ai-platform</td><td><code>gateway</code>, <code>zava-ai-platform-ci</code>, <code>gateway-drift</code></td><td>by hand (step 8)</td></tr><tr><td>zava-ai-gateway-config</td><td><code>zava-ai-gateway-config-ci</code></td><td>by hand (step 8)</td></tr><tr><td>zava-staff-knowledge-assistant</td><td><code>ska-ci</code>, <code>ska-infra</code>, <code>ska-release</code></td><td>by hand (step 9)</td></tr><tr><td>zava-agent-portal</td><td><code>zava-agent-portal-ci</code>, <code>portal</code></td><td>by hand (step 10)</td></tr></table>
+<p>Branch mapping everywhere: <code>develop</code> → dev (or canary) applies without approval; <code>main</code> → prod applies after
+approval; other branches and pull requests plan only. Pull request checks come from branch policies, not YAML <code>pr:</code> triggers.</p>
+</section><section id="trouble"><h2>If something goes wrong</h2><table class="t"><tr><th>Symptom</th><th>What to do</th></tr><tr><td><b>This pipeline needs permission to access a resource</b></td><td>First run of a pipeline: Permit each resource (a Project Administrator).</td></tr><tr><td>Bootstrap: <i>401 Unauthorized</i> on <code>azuredevops_project</code> (<code>ms.vss-work.agile</code>), or on variable groups / group membership</td><td>The PAT lacks a scope. In Azure DevOps → Personal access tokens → the token → <b>Edit</b>, add the missing scopes (step 0's list), Save: the token value stays the same. Then <code>terraform plan -out=tfplan</code> again. If the plan says the project <i>is tainted, so must be replaced</i>, run <code>terraform untaint azuredevops_project.this</code> first so the empty project is kept, not deleted and recreated.</td></tr><tr><td>Bootstrap: <i>InsufficientCoreQuota … standardDADSv5Family … limit of 0</i> on <code>managed_devops_pool</code></td><td>The pool's subscription has no <b>Managed DevOps Pools</b> quota (its own, not VM quota) for that family. A free trial gets 0 and can't request more ("not eligible for quota adjustment"): that's why the pool runs in <code>sub-canary</code> (platform ADR-0126). Check and request 4 cores of <i>Standard DADSv5 Family</i> there (step 0), then plan and apply again: the failed pool is replaced.</td></tr><tr><td>Bootstrap: <i>TF400898: An Internal Error Occurred</i> on <code>azuredevops_pipeline_authorization</code></td><td>An Azure DevOps service error, usually right after the resource was created. Plan and apply again: only the missing authorization is retried.</td></tr><tr><td>Vending plan stops on <code>00000000-…</code></td><td>By design: a definition file still has a placeholder subscription ID (step 5).</td></tr><tr><td>A destroy or apply stage fails with a transient Azure error</td><td>Run again: finished stacks plan no changes.</td></tr><tr><td>Rebuild fails on a name that already exists (soft delete)</td><td>APIM and Foundry are purged on destroy; Key Vaults are recovered. If one isn't: ask Claude to purge or recover it.</td></tr><tr><td><code>az</code> shows old subscription names</td><td><code>az account list --refresh</code>.</td></tr><tr><td>Vending fails on <code>NetworkWatcherRG</code></td><td>Azure created it already: import it before the first apply (vending README).</td></tr><tr><td>A deny policy didn't block anything</td><td>Policies start in <code>DoNotEnforce</code> until step 3's last item.</td></tr><tr><td>Pushed to <code>develop</code> by mistake before step 3</td><td>Canary layers may have applied: harmless (free management groups), but tell Claude so the order can be checked.</td></tr></table></section><nav class="pager" aria-label="Pages"><a href="13-network-guide.html">← Network guide</a><a class="home" href="index.html">⌂ All diagrams and documents</a><span></span></nav><footer class="src">Values from the code as of 2026-11-27. Sources: zava-platform/bootstrap, identity, platform, vending and pipelines READMEs; docs/runbook-lab-lifecycle.md; zava-ai-platform/pipelines/README.md; the knowledge assistant's and portal's hand-over notes.</footer></article>
+</div>
+<script>
+(function () {
+  "use strict";
+  // Copy buttons: the text of the code block (Clipboard API on file://, else a hidden textarea).
+  document.querySelectorAll(".cmd .copy").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var text = btn.closest(".cmd").querySelector("code").innerText;
+      function done(ok) {
+        if (!ok) {  // no clipboard access: select the text so ⌘C / Ctrl+C copies it
+          var range = document.createRange(); range.selectNodeContents(btn.closest(".cmd").querySelector("code"));
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
+        }
+        btn.textContent = ok ? "Copied" : "Selected: press ⌘C";
+        setTimeout(function () { btn.textContent = "Copy"; }, 2500);
+      }
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+      } else {
+        var ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+        var ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        document.body.removeChild(ta); done(ok);
+      }
+    });
+  });
+
+  // Tick boxes: saved in this browser only (a per-viewer convenience).
+  var KEY = "aic-setup-ticks";
+  var state = {};
+  try { state = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { state = {}; }
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('.todo input[type="checkbox"]'));
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } }
+  function render() {
+    var done = 0;
+    boxes.forEach(function (b) { b.checked = !!state[b.dataset.k]; b.closest(".todo").classList.toggle("is-done", b.checked); if (b.checked) done++; });
+    var count = document.getElementById("setup-count"), bar = document.getElementById("setup-bar");
+    if (count) count.textContent = done + " of " + boxes.length + " done";
+    if (bar) bar.style.width = (boxes.length ? Math.round(100 * done / boxes.length) : 0) + "%";
+    // per-section counters in the contents list
+    document.querySelectorAll('nav.toc a[href^="#"]').forEach(function (a) {
+      var sec = document.getElementById(a.getAttribute("href").slice(1));
+      if (!sec) return;
+      var own = sec.querySelectorAll('.todo input[type="checkbox"]');
+      if (!own.length) return;
+      var n = 0; own.forEach(function (b) { if (b.checked) n++; });
+      var tag = a.querySelector(".tally");
+      if (!tag) { tag = document.createElement("span"); tag.className = "tally"; a.appendChild(tag); }
+      tag.textContent = n + "/" + own.length;
+      a.classList.toggle("all-done", n === own.length);
+    });
+  }
+  boxes.forEach(function (b) { b.addEventListener("change", function () { state[b.dataset.k] = b.checked; save(); render(); }); });
+  var reset = document.getElementById("setup-reset");
+  if (reset) reset.addEventListener("click", function () { if (confirm("Clear every tick on this page?")) { state = {}; save(); render(); } });
+  render();
+})();
+</script>
+</body>
+</html>

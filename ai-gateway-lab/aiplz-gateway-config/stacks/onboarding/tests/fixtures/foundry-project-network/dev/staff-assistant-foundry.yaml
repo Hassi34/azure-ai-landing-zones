@@ -1,0 +1,20 @@
+# Test fixture: a Foundry project with a network block (refused: no agent file carries a network block; a Foundry project has no VNet, ADR-050, ADR-052).
+app: staff-assistant-foundry
+kind: foundry-project
+landing_zone: sta
+env: dev
+owner_group: grp-agent-sta-devs
+data_origin: synthetic
+callers:
+  - name: proj-agent-sta-fdry-dev
+    object_id: 55555555-5555-4555-8555-555555555555
+models: [gpt-5-mini]
+limits:
+  tokens_per_minute: 5000
+  tokens_per_month: 500000
+content_safety:
+  prompt_shields: true
+data_protection:
+  data_classification: confidential
+network:
+  vnet_id: /subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-agent-sta-dev-eus2/providers/Microsoft.Network/virtualNetworks/vnet-agent-sta-dev-eus2

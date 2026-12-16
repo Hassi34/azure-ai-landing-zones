@@ -1,0 +1,40 @@
+# ---------------------------------------------------------------- Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+tfplan.*
+crash.log
+crash.*.log
+.terraformrc
+terraform.rc
+
+# Local-only overrides: the offline module redirects that `make offline` writes (infra/zz_offline_override.tf).
+# Never committed: in pipelines infra/ fetches the aiplz-platform modules by git tag.
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Local inputs and backend details. Committed environment values live in infra/environments/<env>.tfvars.
+*.auto.tfvars
+*.auto.tfvars.json
+*.backend.hcl
+backend.hcl
+
+# ---------------------------------------------------------------- Python, tooling, editors
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.checkov-results/
+smoke-report.json
+.vscode/
+.idea/
+*.swp
+.DS_Store

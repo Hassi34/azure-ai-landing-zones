@@ -1,0 +1,16 @@
+<fragment>
+    <!--
+        aiplz-usage-event (usage pipeline, aiplz-platform ADR-051): one usage event per authenticated request to Event
+        Hubs, on both entrances (/openai and the Foundry entrance, ADR-050). The API policy includes it at the end of
+        outbound (the backend answered: outcome response, with the tokens of the answer's usage block) and of on-error
+        (outcome error, with aiplz-errors' code), and right before its caller_not_onboarded refusal (outcome
+        refused). A fragment cannot include a fragment, so the PII step and each app fragment carry the same event
+        inline before their refusals; all three render policies/usage-event.xml.tftpl. It exists only where the environment runs the usage pipeline
+        (usage_pipeline_enabled, the same value as the platform's): the platform's gateway stack owns the logger.
+        Never message text, never a personal data value: counts per label from the PII step, metadata, tokens.
+        Rendered from policies/fragments/aiplz-usage-event.xml.tftpl by stacks/apis.
+        verify on the first deployment: the events reach the event hub from Standard v2 (T13), and log-to-eventhub
+        never delays or fails the call when Event Hubs is unreachable (APIM sends in the background).
+    -->
+    ${indent(4, event)}
+</fragment>

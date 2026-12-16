@@ -1,0 +1,11 @@
+# Landing zones: private DNS policies moved up from corp so corp, corp-phi and online all get policy-written DNS (ADR-0039, platform ADR-0205).
+base_archetype: landing_zones
+name: landing_zones_custom
+policy_assignments_to_add: [Deploy-Private-DNS-Zones, Deploy-AIC-Pvt-DNS]
+policy_assignments_to_remove: []
+policy_definitions_to_add: []
+policy_definitions_to_remove: []
+policy_set_definitions_to_add: []
+policy_set_definitions_to_remove: []
+role_definitions_to_add: []
+role_definitions_to_remove: []

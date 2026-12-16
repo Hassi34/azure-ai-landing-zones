@@ -1,0 +1,40 @@
+# Repository validation for zava-ai-platform (ai-platform ADR-0183). Runs on pushes to develop/main
+# and as PR build validation (branch policies; Azure Repos ignores YAML pr: triggers). No Azure access.
+# The gateway's values are checked against the config repository's branch for the same environment:
+# main, release/* and hotfix/* use its main; every other branch uses its develop.
+trigger:
+  branches:
+    include: [develop, main]
+
+pr: none
+
+resources:
+  repositories:
+    # Shared install step and the modules the stacks call by relative path. Pinned to main for now; move
+    # to refs/tags/pipelines/vX.Y.Z once zava-platform tags its pipelines (platform ADR-0113).
+    - repository: zava-platform
+      type: git
+      name: zava-platform
+      ref: refs/heads/main
+    - repository: config-develop
+      type: git
+      name: zava-ai-gateway-config
+      ref: refs/heads/develop
+    - repository: config-main
+      type: git
+      name: zava-ai-gateway-config
+      ref: refs/heads/main
+
+pool:
+  name: mdp-devops-eus2-001
+
+stages:
+  - stage: validate
+    displayName: Validate
+    jobs:
+      - template: templates/validate.yml
+        parameters:
+          ${{ if or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'), startsWith(variables['Build.SourceBranch'], 'refs/heads/hotfix/')) }}:
+            configRepository: config-main
+          ${{ else }}:
+            configRepository: config-develop

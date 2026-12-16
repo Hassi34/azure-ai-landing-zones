@@ -1,0 +1,4 @@
+# gitleaks configuration for pipelines/ci.yml (portal ADR-0116): default rules, no allowlist entries yet.
+# Add an entry only for a reviewed false positive, with the reason next to it.
+[extend]
+useDefault = true

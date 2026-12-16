@@ -1,0 +1,48 @@
+# aiplz-gateway-config-cd (data.py PIPELINES): on merge to main, every landing zone + every onboarding file + apis
+# (+ removed apps, then removed landing zones): apply dev → approval → apply prod. A stage skips with a warning while
+# its environment is down (ADR-029); lab-up applies the latest main later. Each state is plan → saved plan → apply
+# only when it changed (ADR-033).
+trigger:
+  branches:
+    include: [main]
+  paths:
+    exclude: [docs, README.md]
+pr: none
+
+resources:
+  repositories:
+    - repository: platform
+      type: git
+      name: ai-platform/aiplz-platform
+      ref: refs/heads/release/v1 # protected release branch: prod's branch check refuses a tag (ADR-047)
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - template: pipelines/templates/stages/env-gate.yml@platform
+    parameters:
+      stageName: gwcfg_gate_dev
+      environment: dev
+      repository: aiplz-gateway-config
+      identity: GWCFG
+      platformAlias: platform
+
+  - template: stages/deploy.yml
+    parameters:
+      environment: dev
+      gateStage: gwcfg_gate_dev
+
+  - template: pipelines/templates/stages/env-gate.yml@platform
+    parameters:
+      stageName: gwcfg_gate_prod
+      environment: prod
+      repository: aiplz-gateway-config
+      identity: GWCFG
+      platformAlias: platform
+      dependsOn: [plan_gwcfg_dev_landing_zone_orphans, apply_gwcfg_dev_landing_zone_orphans]
+
+  - template: stages/deploy.yml
+    parameters:
+      environment: prod
+      gateStage: gwcfg_gate_prod

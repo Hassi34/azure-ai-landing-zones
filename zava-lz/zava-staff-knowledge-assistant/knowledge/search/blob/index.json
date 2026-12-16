@@ -1,0 +1,52 @@
+{
+  "name": "${INDEX_NAME}",
+  "description": "Staff knowledge assistant: synthetic policies, SOPs and formulary, chunked and vectorised through the AI gateway (ska ADR-0107).",
+  "fields": [
+    { "name": "chunk_id", "type": "Edm.String", "key": true, "searchable": true, "filterable": true, "retrievable": true, "sortable": true, "facetable": false, "analyzer": "keyword" },
+    { "name": "parent_id", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": false },
+    { "name": "doc_id", "type": "Edm.String", "searchable": true, "filterable": true, "retrievable": true, "sortable": true, "facetable": true },
+    { "name": "title", "type": "Edm.String", "searchable": true, "filterable": false, "retrievable": true, "sortable": false, "facetable": false, "analyzer": "en.microsoft" },
+    { "name": "content", "type": "Edm.String", "searchable": true, "filterable": false, "retrievable": true, "sortable": false, "facetable": false, "analyzer": "en.microsoft" },
+    { "name": "content_vector", "type": "Collection(Edm.Single)", "searchable": true, "retrievable": false, "stored": false, "dimensions": "${EMBEDDING_DIMENSIONS}", "vectorSearchProfile": "ska-hnsw-profile" },
+    { "name": "category", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "department", "type": "Edm.String", "searchable": true, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "version", "type": "Edm.String", "searchable": false, "filterable": false, "retrievable": true, "sortable": false, "facetable": false },
+    { "name": "effective_date", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": true, "facetable": false },
+    { "name": "audience", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "url", "type": "Edm.String", "searchable": false, "filterable": false, "retrievable": true, "sortable": false, "facetable": false }
+  ],
+  "vectorSearch": {
+    "algorithms": [
+      { "name": "ska-hnsw", "kind": "hnsw", "hnswParameters": { "metric": "cosine", "m": 4, "efConstruction": 400, "efSearch": 500 } }
+    ],
+    "profiles": [
+      { "name": "ska-hnsw-profile", "algorithm": "ska-hnsw", "vectorizer": "ska-gateway-vectorizer" }
+    ],
+    "vectorizers": [
+      {
+        "name": "ska-gateway-vectorizer",
+        "kind": "azureOpenAI",
+        "azureOpenAIParameters": {
+          "resourceUri": "${AI_GATEWAY_ENDPOINT}",
+          "deploymentId": "${EMBEDDING_DEPLOYMENT}",
+          "modelName": "${EMBEDDING_MODEL}",
+          "apiKey": "${EMBEDDINGS_API_KEY}",
+          "authIdentity": null
+        }
+      }
+    ]
+  },
+  "semantic": {
+    "defaultConfiguration": "ska-semantic",
+    "configurations": [
+      {
+        "name": "ska-semantic",
+        "prioritizedFields": {
+          "titleField": { "fieldName": "title" },
+          "prioritizedContentFields": [ { "fieldName": "content" } ],
+          "prioritizedKeywordsFields": [ { "fieldName": "doc_id" }, { "fieldName": "department" } ]
+        }
+      }
+    ]
+  }
+}

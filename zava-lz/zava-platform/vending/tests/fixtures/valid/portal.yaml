@@ -1,0 +1,25 @@
+name: portal
+workload: portal
+repository: zava-agent-portal
+subscription:
+  id: "a1a1a1a1-0000-4000-8000-000000000002"
+  display_name: sub-portal
+  management_group_id: zava-online
+tags:
+  owner: AI-Platform-Ops
+  cost_center: ai-platform
+  application: agent-portal
+  data_classification: PHI
+  criticality: Tier2
+budget:
+  amount: 50
+role_assignments:
+  - group: FinOps-Readers
+    role: Cost Management Reader
+environments:
+  dev:
+    spoke:
+      ip_pool: non-prod
+  prod:
+    spoke:
+      ip_pool: prod

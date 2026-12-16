@@ -1,0 +1,42 @@
+# Staff knowledge assistant spokes (owner: App-ska-Owners). Entra and Graph from the spokes (ska ADR-0003), and
+# the release jobs on the Managed DevOps Pool reaching the ska private endpoints — AI Search, document storage,
+# Foundry (ska ADR-0115; zava-staff-knowledge-assistant/docs/handover-to-platform.md §4).
+# Destinations use the pool aliases until vending has allocated the ska /22s; then narrow them to each /22's
+# private-endpoint subnet (snet-ska-<env>-eus2-001-pe: the third /24's first /25).
+name: rcg-ska
+priority: 400
+application_rule_collections:
+  - name: arc-ska
+    priority: 100
+    action: Allow
+    rules:
+      - name: entra-and-graph
+        source_addresses: ["@nonprod", "@prod"]
+        destination_fqdns: ["login.microsoftonline.com", "graph.microsoft.com"]
+        protocols: [{ type: Https, port: 443 }]
+network_rule_collections:
+  - name: nrc-ska-release
+    priority: 200
+    action: Allow
+    rules:
+      - name: devops-to-ska-private-endpoints
+        source_addresses: ["@devops"]
+        destination_addresses: ["@nonprod", "@prod"]
+        destination_ports: ["443"]
+        protocols: [TCP]
+  - name: nrc-ska-gateway
+    priority: 210
+    action: Allow
+    rules:
+      # Agents (network-injected in snet-ska-<env>-eus2-001-agent) → the gateway's internal APIM and private
+      # endpoints, spoke to spoke through the firewall (platform ADR-0043). Narrow to ska-<env> → aigw-<env> /22s.
+      - name: agents-to-gateway-dev
+        source_addresses: ["@nonprod"]
+        destination_addresses: ["@nonprod"]
+        destination_ports: ["443"]
+        protocols: [TCP]
+      - name: agents-to-gateway-prod
+        source_addresses: ["@prod"]
+        destination_addresses: ["@prod"]
+        destination_ports: ["443"]
+        protocols: [TCP]

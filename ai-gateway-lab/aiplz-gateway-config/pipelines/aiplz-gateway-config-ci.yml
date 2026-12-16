@@ -1,0 +1,77 @@
+# aiplz-gateway-config-ci (data.py PIPELINES): schema-check onboarding YAML · validate · plan dev + prod.
+# Queued by the build-validation branch policy on main. Plans read the APIM by name, so an environment that is down
+# (no gateway) is skipped with a warning (ADR-029).
+trigger: none
+pr: none
+
+resources:
+  repositories:
+    - repository: platform # shared pipeline templates and scripts, released on a protected branch (ADR-047)
+      type: git
+      name: ai-platform/aiplz-platform
+      ref: refs/heads/release/v1 # prod's branch check refuses a tag
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: validate
+    displayName: Validate (no Azure access)
+    dependsOn: []
+    jobs:
+      - template: pipelines/templates/jobs/validate.yml@platform
+        parameters:
+          repository: aiplz-gateway-config
+          platformAlias: platform
+          roots: ["stacks/*", "modules/*"]
+          gitAuth: true
+
+      - job: onboarding
+        displayName: Onboarding files and scripts (check_onboarding · ruff · pytest)
+        timeoutInMinutes: 15
+        steps:
+          - checkout: self
+            path: s/aiplz-gateway-config
+            fetchDepth: 1
+          - bash: |
+              set -euo pipefail
+              python3 -m venv "$(Agent.TempDirectory)/venv"
+              "$(Agent.TempDirectory)/venv/bin/pip" install --quiet --disable-pip-version-check -r requirements-dev.txt
+              # Schemas, folder = env, file name = app, no object ID in two files of one env, models in the env,
+              # landing zones (present, one owner, one side of the PHI boundary, one VNet each; ADR-052).
+              "$(Agent.TempDirectory)/venv/bin/python" scripts/check_onboarding.py onboarding
+              "$(Agent.TempDirectory)/venv/bin/ruff" check scripts
+              "$(Agent.TempDirectory)/venv/bin/ruff" format --check scripts
+              "$(Agent.TempDirectory)/venv/bin/python" -m pytest
+            displayName: check_onboarding · ruff · pytest
+            workingDirectory: $(Pipeline.Workspace)/s/aiplz-gateway-config
+
+  - template: pipelines/templates/stages/env-gate.yml@platform
+    parameters:
+      stageName: gwcfg_gate_dev
+      environment: dev
+      repository: aiplz-gateway-config
+      identity: GWCFG
+      platformAlias: platform
+      dependsOn: [validate]
+
+  - template: stages/deploy.yml
+    parameters:
+      environment: dev
+      apply: false
+      gateStage: gwcfg_gate_dev
+
+  - template: pipelines/templates/stages/env-gate.yml@platform
+    parameters:
+      stageName: gwcfg_gate_prod
+      environment: prod
+      repository: aiplz-gateway-config
+      identity: GWCFG
+      platformAlias: platform
+      dependsOn: [plan_gwcfg_dev_landing_zone_orphans]
+
+  - template: stages/deploy.yml
+    parameters:
+      environment: prod
+      apply: false
+      gateStage: gwcfg_gate_prod

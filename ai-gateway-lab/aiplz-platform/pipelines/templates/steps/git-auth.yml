@@ -1,0 +1,9 @@
+# Let `terraform init` fetch git::https://dev.azure.com/... module sources (the naming module and the agent landing
+# zone template at a tag) with the job's access token. The job must reference aiplz-platform (it checks it out), or
+# "Protect access to repositories in YAML pipelines" refuses the token.
+steps:
+  - bash: |
+      git config --global http.https://dev.azure.com/.extraheader "AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN"
+    displayName: Git authentication for Terraform module sources
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)

@@ -1,0 +1,35 @@
+# Access contract: agent portal backend (dev) — portal ADR-0006, ai-platform ADR-0014.
+# NOT APPLIED YET (.example): an access contract needs its APIs to exist, and no agent (A2A) API is
+# published in APIM yet. When the staff knowledge assistant publishes its agent API, set its APIM API
+# name below and rename this file to portal-backend.tfvars (PR, AI-Platform-Ops + Security-Ops approval).
+#
+# The portal backend calls agents with the signed-in user's on-behalf-of token (audience app-aigw-dev,
+# app role Agent.Invoke assigned per user by zava-platform/identity/assignments) plus this key.
+
+use_case = {
+  business_unit = "AIPlatform"
+  use_case_name = "AgentPortal"
+  environment   = "DEV"
+}
+
+api_name_mapping = {
+  AGENT = ["ska-assistant-agent"] # APIM API name of the published agent API
+}
+
+services = [{
+  code                 = "AGENT"
+  endpoint_secret_name = "PORTAL-AGENT-ENDPOINT"
+  api_key_secret_name  = "PORTAL-AGENT-KEY"
+
+  agent_apis  = ["ska-assistant-agent"]
+  agent_limit = { calls_per_minute = 60, call_quota = 100000, call_quota_period = "Monthly" }
+  usage_events = true
+
+  jwt_required   = true
+  required_roles = ["Agent.Invoke"]
+}]
+
+product_terms = "Agent portal backend: calls published agents on behalf of signed-in users."
+
+key_vault = { enabled = true }
+foundry   = { enabled = false }

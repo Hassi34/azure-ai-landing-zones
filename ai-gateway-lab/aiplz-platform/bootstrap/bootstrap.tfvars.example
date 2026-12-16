@@ -1,0 +1,37 @@
+# Copy to bootstrap.auto.tfvars (git-ignored) and fill in the group object IDs from guide step 1.9.
+# Nothing here is secret: the Azure DevOps token comes from AZDO_PERSONAL_ACCESS_TOKEN, Azure from `az login`.
+
+tenant_id         = "11111111-1111-4111-8111-111111111111"
+subscription_id   = "22222222-2222-4222-8222-222222222222"
+subscription_name = "sub-platform"
+
+azure_devops_org_url      = "https://dev.azure.com/contoso-healthcare"
+azure_devops_project_name = "ai-platform"
+
+# az ad group show --group <name> --query id -o tsv
+persona_group_object_ids = {
+  platform_engineers = "00000000-0000-0000-0000-000000000000" # grp-aiplz-platform-engineers
+  gateway_operators  = "00000000-0000-0000-0000-000000000000" # grp-aiplz-gateway-operators
+  security           = "00000000-0000-0000-0000-000000000000" # grp-aiplz-security
+  finops             = "00000000-0000-0000-0000-000000000000" # grp-aiplz-finops
+}
+
+# Workload vending (ADR-047, ADR-052): per agent workload (one owner, one data and compliance scope, several agents)
+# its own Azure DevOps project (default name agent-<code>), repository, pipelines <repository>-ci/-cd/-up/-down,
+# resource groups, registry, identities and state container. Key = workload code (2-6 lowercase letters or digits).
+# A new workload is one entry here plus its repository content; a new agent of an existing workload needs no entry.
+agent_workloads = {
+  sta = {
+    repository_name            = "agent-staff-assistant"
+    developers_group_object_id = "00000000-0000-0000-0000-000000000000" # grp-agent-sta-devs
+    # project_name             = "agent-sta"
+    # branch_policies: only for a workload vended into a running lab, false until the first push into its new, empty
+    # repository, then true (default). On a fresh build enable_branch_policies below covers every repository.
+  }
+}
+
+# First apply: false. After the first push of the repositories (guide 2.4): true.
+enable_branch_policies = false
+
+# Solo lab: one approval from any listed group. true = every listed group approves (four-eyes).
+approvals_require_every_group = false

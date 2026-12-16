@@ -1,0 +1,66 @@
+# agent-staff-assistant-ci (data.py PIPELINES): per container agent unit tests and a container build (no push) ·
+# validate · plan dev + prod of the workload's landing zone and agents (aiplz-platform ADR-052). Queued by the
+# build-validation branch policy on main. Plans use the image each agent runs now, so they show infrastructure changes
+# only; a down environment is skipped with a warning (ADR-029).
+trigger: none
+pr: none
+
+resources:
+  repositories:
+    - repository: platform
+      type: git
+      name: ai-platform/aiplz-platform
+      ref: refs/heads/release/v1 # protected release branch: prod's branch check refuses a tag (ADR-047)
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  # Every container agent of stages/build.yml's list: ruff, pytest and docker build (not pushed).
+  - template: stages/build.yml
+    parameters:
+      push: false
+      unitTests: true
+
+  - stage: validate
+    displayName: Validate the infrastructure (no Azure access)
+    dependsOn: []
+    jobs:
+      - template: pipelines/templates/jobs/validate.yml@platform
+        parameters:
+          repository: agent-staff-assistant
+          platformAlias: platform
+          roots: [infra]
+          gitAuth: true
+
+  - template: pipelines/templates/stages/env-gate.yml@platform
+    parameters:
+      stageName: agent_gate_dev
+      environment: dev
+      repository: agent-staff-assistant
+      identity: AGENT_STA
+      platformAlias: platform
+      dependsOn: [validate]
+
+  - template: stages/deploy.yml
+    parameters:
+      environment: dev
+      apply: false
+      imageSource: current
+      gateStage: agent_gate_dev
+
+  - template: pipelines/templates/stages/env-gate.yml@platform
+    parameters:
+      stageName: agent_gate_prod
+      environment: prod
+      repository: agent-staff-assistant
+      identity: AGENT_STA
+      platformAlias: platform
+      dependsOn: [plan_agent_dev_infra]
+
+  - template: stages/deploy.yml
+    parameters:
+      environment: prod
+      apply: false
+      imageSource: current
+      gateStage: agent_gate_prod

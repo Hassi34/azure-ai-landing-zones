@@ -1,0 +1,101 @@
+{
+    "failed_checks": [
+        {
+            "file": "/../zava-ai-platform/agent-landing-zone/main.app.tf",
+            "findings": [
+                {
+                    "resource": "module.agent_landing_zone.app_configuration",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.container_registry",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.key_vault",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/../zava-ai-platform/agent-landing-zone/main.data.tf",
+            "findings": [
+                {
+                    "resource": "module.agent_landing_zone.agent_storage",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.cosmos",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.documents_storage",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.search",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/../zava-ai-platform/agent-landing-zone/main.monitoring.tf",
+            "findings": [
+                {
+                    "resource": "module.agent_landing_zone.application_insights",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/../zava-ai-platform/agent-landing-zone/main.optional.tf",
+            "findings": [
+                {
+                    "resource": "module.agent_landing_zone.postgresql",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.workload_identity",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/../zava-platform/modules/subnet-baseline/main.tf",
+            "findings": [
+                {
+                    "resource": "module.agent_landing_zone.module.subnet.network_security_group",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.module.subnet.subnet",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        }
+    ]
+}

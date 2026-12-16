@@ -1,0 +1,85 @@
+<fragment>
+    <!--
+        aiplz-errors (policy 8, guide page 05): every refusal raised by a policy answers with the same JSON shape,
+        {"error": {"code": "...", "message": "..."}}, and no backend detail. Included in on-error of the API policy.
+            401 subscription_key_missing, subscription_key_invalid  APIM's own key check, before any policy: no gateway
+                                   key, or not a key of a product linked to this API (ADR-053; LastError Source
+                                   authorization, Reason SubscriptionKeyNotFound or SubscriptionKeyInvalid)
+            401 unauthorized       validate-azure-ad-token (T3)
+            429 token_limit        llm-token-limit, tokens per minute, with Retry-After (T5)
+            403 token_quota        llm-token-limit, monthly quota used up (ADR-027)
+            403 content_blocked    llm-content-safety (T6)
+            503 pii_check_unavailable  any failure inside the PII step (aiplz-pii-anonymize, ADR-048): fail closed
+            503 content_safety_unavailable, 5xx gateway_error: anything else, without detail
+        403 private_access_only (the private API from a public address, T2, ADR-050), 403 caller_not_onboarded (T4), 403
+        subscription_mismatch (another app's key, ADR-053), 403 model_not_allowed and the PII step's 400 streaming_not_supported, 403 pii_blocked, 413 pii_check_too_large and 503
+        pii_check_unavailable (Language unreachable) are answered where they are decided: a return-response never
+        reaches on-error. aiplz-stage names the policy that was running (set before
+        each one), so the classification does not depend on the wording of context.LastError.
+        llm-token-limit refusals reach on-error with these status codes and the Retry-After header or variable set.
+        verify on the first deployment: llm-content-safety refusals reach on-error as 403 (T6).
+    -->
+    <set-variable name="aiplz-error-code" value="@{
+        var stage = context.Variables.GetValueOrDefault<string>("aiplz-stage", "");
+        var status = context.Response.StatusCode;
+        var source = context.LastError == null ? "" : (context.LastError.Source ?? "");
+        var reason = context.LastError == null ? "" : (context.LastError.Reason ?? "");
+        if (status == 401 && source.Equals("authorization", StringComparison.OrdinalIgnoreCase) && reason.Equals("SubscriptionKeyNotFound", StringComparison.OrdinalIgnoreCase)) { return "subscription_key_missing"; }
+        if (status == 401 && source.Equals("authorization", StringComparison.OrdinalIgnoreCase) && reason.Equals("SubscriptionKeyInvalid", StringComparison.OrdinalIgnoreCase)) { return "subscription_key_invalid"; }
+        if (status == 401) { return "unauthorized"; }
+        if (status == 429) { return "token_limit"; }
+        if (status == 403 && (stage == "token-limit" || reason.IndexOf("Quota", StringComparison.OrdinalIgnoreCase) >= 0)) { return "token_quota"; }
+        if (stage == "pii") { return "pii_check_unavailable"; }
+        if (stage == "content-safety" || source.IndexOf("content-safety", StringComparison.OrdinalIgnoreCase) >= 0) { return status == 403 ? "content_blocked" : "content_safety_unavailable"; }
+        return "gateway_error";
+    }" />
+    <choose>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("aiplz-error-code", "") == "subscription_key_missing")">
+            <set-status code="401" reason="Unauthorized" />
+            <set-body>{"error": {"code": "subscription_key_missing", "message": "A gateway key (header api-key) is required, with an Entra token of the same app."}}</set-body>
+        </when>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("aiplz-error-code", "") == "subscription_key_invalid")">
+            <set-status code="401" reason="Unauthorized" />
+            <set-body>{"error": {"code": "subscription_key_invalid", "message": "The gateway key is not valid for this API. If it was just rotated, read it again."}}</set-body>
+        </when>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("aiplz-error-code", "") == "unauthorized")">
+            <set-status code="401" reason="Unauthorized" />
+            <set-body>{"error": {"code": "unauthorized", "message": "A valid Entra token for this gateway is required."}}</set-body>
+        </when>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("aiplz-error-code", "") == "token_limit")">
+            <set-status code="429" reason="Too Many Requests" />
+            <!-- Convert.ToString, not .ToString(): APIM refuses member calls on System.Object (a variable's value)
+                 when the policy is saved ("Usage of member '' of type 'System.Object'"). -->
+            <set-header name="Retry-After" exists-action="override">
+                <value>@(context.Variables.ContainsKey("aiplz-retry-after") ? Convert.ToString(context.Variables["aiplz-retry-after"]) : context.Response.Headers.GetValueOrDefault("Retry-After", "60"))</value>
+            </set-header>
+            <set-body>@{
+                var seconds = context.Response.Headers.GetValueOrDefault("Retry-After", "60");
+                return "{\"error\": {\"code\": \"token_limit\", \"message\": \"Token limit for this app reached. Retry after " + seconds + " seconds.\"}}";
+            }</set-body>
+        </when>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("aiplz-error-code", "") == "token_quota")">
+            <set-status code="403" reason="Forbidden" />
+            <set-body>{"error": {"code": "token_quota", "message": "The monthly token quota for this app is used up."}}</set-body>
+        </when>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("aiplz-error-code", "") == "pii_check_unavailable")">
+            <set-status code="503" reason="Service Unavailable" />
+            <set-body>{"error": {"code": "pii_check_unavailable", "message": "The gateway could not check the request for personal data; it was not forwarded."}}</set-body>
+        </when>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("aiplz-error-code", "") == "content_blocked")">
+            <set-status code="403" reason="Forbidden" />
+            <set-body>{"error": {"code": "content_blocked", "message": "The request was blocked by content safety."}}</set-body>
+        </when>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("aiplz-error-code", "") == "content_safety_unavailable")">
+            <set-status code="503" reason="Service Unavailable" />
+            <set-body>{"error": {"code": "content_safety_unavailable", "message": "Content safety could not check the request; it was not forwarded."}}</set-body>
+        </when>
+        <otherwise>
+            <set-status code="@(context.Response.StatusCode >= 500 ? context.Response.StatusCode : 500)" reason="Gateway Error" />
+            <set-body>{"error": {"code": "gateway_error", "message": "The gateway could not complete the request."}}</set-body>
+        </otherwise>
+    </choose>
+    <set-header name="Content-Type" exists-action="override">
+        <value>application/json</value>
+    </set-header>
+</fragment>

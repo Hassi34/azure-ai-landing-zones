@@ -1,0 +1,61 @@
+# Local guard rails before a push (pre-commit install). CI runs the full `make all`; these are the fast subset.
+# Hook versions pinned 2026-11-29 (latest releases); the ruff version matches agents/*/requirements-dev.in.
+# terraform validate and terraform test are left to `make tf`: they need `make offline` first, because init would
+# otherwise fetch the template module from Azure Repos, which a commit hook must not do.
+default_install_hook_types: [pre-commit]
+fail_fast: false
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=512]
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-toml
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        exclude: \.md$
+      - id: no-commit-to-branch
+        args: [--branch, main]
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      # One agent's settings for every Python file here; make lint runs each agent with its own pyproject.toml.
+      - id: ruff-check
+        args: [--config, agents/staff-assistant/pyproject.toml]
+      - id: ruff-format
+        args: [--config, agents/staff-assistant/pyproject.toml]
+
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.109.5
+    hooks:
+      - id: terraform_fmt
+      - id: terraform_tflint
+        args: [--args=--config=__GIT_WORKING_DIR__/.tflint.hcl]
+      - id: terraform_docs
+        args: [--args=--config=.terraform-docs.yml]
+
+  - repo: https://github.com/bridgecrewio/checkov
+    rev: 3.4.11
+    hooks:
+      - id: checkov
+        args: [--config-file, .checkov.yaml]
+        pass_filenames: false
+
+  # Never commit the offline module redirect (it is git-ignored; this catches a forced add).
+  - repo: local
+    hooks:
+      - id: no-offline-override
+        name: no zz_offline_override.tf
+        entry: zz_offline_override.tf must not be committed (make clean-offline)
+        language: fail
+        files: (^|/)zz_offline_override\.tf$

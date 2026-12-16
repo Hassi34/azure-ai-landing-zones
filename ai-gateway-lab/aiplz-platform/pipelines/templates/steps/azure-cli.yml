@@ -1,0 +1,75 @@
+# Run a bash script signed in as one pipeline identity (brief §5.4, §6.1 "terraform-env").
+# AzureCLI@2 references the service connection at compile time, which authorises the job to request OIDC tokens
+# for it; az is signed in for scripts, and Terraform (providers and the azurerm backend) gets the ADO OIDC settings
+# so it can refresh its token during long applies. No secret is involved anywhere.
+# Every Azure step comes through here, so this is where `identity` is checked (ADR-047): YAML parameters cannot match
+# a pattern, so any AGENT_<CODE>_PLAN|APPLY is accepted and anything else fails the job before it signs in.
+parameters:
+  - name: displayName
+    type: string
+  - name: name # step name, only for steps whose outputs are read (<job>.<name>.<variable>); "" = Azure DevOps names it.
+    type: string # No fixed default: Azure DevOps refuses a run in which two steps of one job share a name.
+    default: ""
+  - name: serviceConnection # compile-time name: sc-<repository>-<env>-<plan|apply>
+    type: string
+  - name: identity # variable-group prefix of that connection: PLATFORM_, GWCFG_ or AGENT_<CODE>_ + PLAN or APPLY
+    type: string
+  - name: script
+    type: string
+  - name: workingDirectory
+    type: string
+    default: $(Pipeline.Workspace)
+  - name: terraformVariables # add the common TF_VAR_* of brief §5.11 from the variable groups
+    type: boolean
+    default: false
+  - name: env # extra environment variables (keys must not repeat the ones above)
+    type: object
+    default: {}
+  - name: condition
+    type: string
+    default: succeeded()
+
+steps:
+  - ${{ if not(or(in(parameters.identity, 'PLATFORM_PLAN', 'PLATFORM_APPLY', 'GWCFG_PLAN', 'GWCFG_APPLY'), and(startsWith(parameters.identity, 'AGENT_'), or(endsWith(parameters.identity, '_PLAN'), endsWith(parameters.identity, '_APPLY'))))) }}:
+      - bash: |
+          echo "##vso[task.logissue type=error]templates/steps/azure-cli.yml: identity '${{ parameters.identity }}' is not PLATFORM_, GWCFG_ or AGENT_<CODE>_ followed by PLAN or APPLY."
+          exit 1
+        displayName: Invalid identity parameter
+  - task: AzureCLI@2
+    ${{ if ne(parameters.name, '') }}:
+      name: ${{ parameters.name }}
+    displayName: ${{ parameters.displayName }}
+    condition: ${{ parameters.condition }}
+    inputs:
+      azureSubscription: ${{ parameters.serviceConnection }}
+      scriptType: bash
+      scriptLocation: inlineScript
+      workingDirectory: ${{ parameters.workingDirectory }}
+      failOnStandardError: false
+      addSpnToEnvironment: false
+      inlineScript: |
+        set -euo pipefail
+        ${{ parameters.script }}
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+      ARM_TENANT_ID: $(TENANT_ID)
+      ARM_SUBSCRIPTION_ID: $(SUBSCRIPTION_ID)
+      ARM_CLIENT_ID: $(${{ parameters.identity }}_CLIENT_ID)
+      ARM_OIDC_AZURE_SERVICE_CONNECTION_ID: $(${{ parameters.identity }}_SERVICE_CONNECTION_ID)
+      ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID: $(${{ parameters.identity }}_SERVICE_CONNECTION_ID)
+      ARM_OIDC_REQUEST_TOKEN: $(System.AccessToken)
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      AZURE_EXTENSION_USE_DYNAMIC_INSTALL: yes_without_prompt
+      PYTHONDONTWRITEBYTECODE: "1"
+      ${{ if eq(parameters.terraformVariables, true) }}:
+        TF_IN_AUTOMATION: "true"
+        TF_INPUT: "false"
+        TF_VAR_subscription_id: $(SUBSCRIPTION_ID)
+        TF_VAR_tenant_id: $(TENANT_ID)
+        TF_VAR_location: $(LOCATION)
+        TF_VAR_name_suffix: $(NAME_SUFFIX)
+        # Ignored by roots without an `environment` variable (governance).
+        TF_VAR_environment: $(ENVIRONMENT)
+      ${{ each pair in parameters.env }}:
+        ${{ pair.key }}: ${{ pair.value }}

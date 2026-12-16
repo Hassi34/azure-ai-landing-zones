@@ -1,0 +1,139 @@
+# Access contracts of one gateway environment (ai-platform ADR-0181): one Terraform state per use case
+# (access-contracts/<use-case>.tfstate), discovered at run time from
+# zava-ai-gateway-config/<env>/access-contracts/*.tfvars, so onboarding is a config pull request only
+# (gateway-config ADR-0001). One stage pair for all contracts, built from the shared step templates:
+#   plan:  plan identity, -lock=false, one saved plan per contract, the protected-delete guard, a run
+#          summary per contract, the plans published as one artifact;
+#   apply: deployment job on aigw-<env> (approval on prod), apply identity, applies each saved plan that
+#          has changes; only on the apply branch.
+parameters:
+  - name: environment
+    type: string
+  - name: applyBranch
+    type: string
+  - name: action
+    type: string
+    values: [apply, destroy]
+  - name: allowProtectedDeletes
+    type: boolean
+  - name: sourceRepository
+    type: string
+  - name: configRepository
+    type: string
+  - name: dependsOn
+    type: object
+    default: []
+
+stages:
+  - stage: plan_aigw_${{ parameters.environment }}_access_contracts
+    displayName: Plan ${{ parameters.action }} access contracts (aigw-${{ parameters.environment }})
+    ${{ if ne(length(parameters.dependsOn), 0) }}:
+      dependsOn: ${{ parameters.dependsOn }}
+      condition: and(not(failed()), not(canceled()))
+    ${{ else }}:
+      dependsOn: []
+    variables:
+      - group: vg-aigw-${{ parameters.environment }}
+      - name: TF_DATA_DIR
+        value: $(Agent.TempDirectory)/tfdata
+    jobs:
+      - job: plan
+        displayName: terraform plan (every contract)
+        steps:
+          - checkout: ${{ parameters.sourceRepository }}
+            path: s/zava-ai-platform
+          - checkout: zava-platform
+            path: s/zava-platform
+          - checkout: ${{ parameters.configRepository }}
+            path: s/zava-ai-gateway-config
+
+          - template: pipelines/templates/steps/install-tools.yml@zava-platform
+            parameters:
+              tools: [terraform]
+              platformRoot: $(Pipeline.Workspace)/s/zava-platform
+              terraformVersionFile: $(Pipeline.Workspace)/s/zava-ai-platform/gateway/.terraform-version
+
+          - template: pipelines/templates/steps/terraform.yml@zava-platform
+            parameters:
+              displayName: terraform plan (every contract)
+              name: terraform
+              workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform/gateway/stacks/access-contracts
+              role: plan
+              env:
+                TF_VAR_subscription_id: $(ARM_SUBSCRIPTION_ID)
+              script: >-
+                bash "$(Pipeline.Workspace)/s/zava-ai-platform/pipelines/scripts/contracts.sh" plan
+                "$(Pipeline.Workspace)/s/zava-ai-gateway-config/${{ parameters.environment }}"
+                "$(Agent.TempDirectory)/contract-plans" "$(Agent.TempDirectory)/contract-json"
+                ${{ replace(replace(parameters.action, 'destroy', '-destroy'), 'apply', '') }}
+
+          - bash: |
+              set -euo pipefail
+              fail=0
+              for f in "$(Agent.TempDirectory)"/contract-json/*.json; do
+                [ -e "$f" ] || continue
+                echo "== $(basename "$f" .json)"
+                python3 "$(Pipeline.Workspace)/s/zava-platform/pipelines/scripts/delete_guard.py" "$f" || fail=1
+              done
+              exit $fail
+            displayName: Protected-delete guard
+            env:
+              ALLOW_PROTECTED_DELETES: ${{ parameters.allowProtectedDeletes }}
+
+          - bash: |
+              set -euo pipefail
+              for f in "$(Agent.TempDirectory)"/contract-json/*.json; do
+                [ -e "$f" ] || continue
+                uc="$(basename "$f" .json)"
+                python3 "$(Pipeline.Workspace)/s/zava-platform/pipelines/scripts/plan_summary.py" "$f" \
+                  "$(Agent.TempDirectory)/plan-summary-$uc.md" "access contract $uc (aigw-${{ parameters.environment }})"
+                echo "##vso[task.uploadsummary]$(Agent.TempDirectory)/plan-summary-$uc.md"
+              done
+            displayName: Plan summaries
+
+          - publish: $(Agent.TempDirectory)/contract-plans
+            artifact: plan-aigw-${{ parameters.environment }}-access_contracts
+            displayName: Publish plans
+
+  - stage: apply_aigw_${{ parameters.environment }}_access_contracts
+    displayName: ${{ parameters.action }} access contracts (aigw-${{ parameters.environment }})
+    dependsOn: plan_aigw_${{ parameters.environment }}_access_contracts
+    condition: >-
+      and(succeeded(),
+          eq(variables['Build.SourceBranch'], '${{ parameters.applyBranch }}'),
+          eq(dependencies.plan_aigw_${{ parameters.environment }}_access_contracts.outputs['plan.terraform.HAS_CHANGES'], 'true'))
+    variables:
+      - group: vg-aigw-${{ parameters.environment }}
+      - name: TF_DATA_DIR
+        value: $(Agent.TempDirectory)/tfdata
+    jobs:
+      - deployment: apply
+        displayName: terraform apply (contracts with changes)
+        environment: aigw-${{ parameters.environment }}
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: ${{ parameters.sourceRepository }}
+                  path: s/zava-ai-platform
+                - checkout: zava-platform
+                  path: s/zava-platform
+                - checkout: ${{ parameters.configRepository }}
+                  path: s/zava-ai-gateway-config
+
+                - template: pipelines/templates/steps/install-tools.yml@zava-platform
+                  parameters:
+                    tools: [terraform]
+                    platformRoot: $(Pipeline.Workspace)/s/zava-platform
+                    terraformVersionFile: $(Pipeline.Workspace)/s/zava-ai-platform/gateway/.terraform-version
+
+                - template: pipelines/templates/steps/terraform.yml@zava-platform
+                  parameters:
+                    displayName: terraform apply (saved plans)
+                    workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform/gateway/stacks/access-contracts
+                    role: apply
+                    env:
+                      TF_VAR_subscription_id: $(ARM_SUBSCRIPTION_ID)
+                    script: >-
+                      bash "$(Pipeline.Workspace)/s/zava-ai-platform/pipelines/scripts/contracts.sh" apply
+                      "$(Pipeline.Workspace)/plan-aigw-${{ parameters.environment }}-access_contracts"

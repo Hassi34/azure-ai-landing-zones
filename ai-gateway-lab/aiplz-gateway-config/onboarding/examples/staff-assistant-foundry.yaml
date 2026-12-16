@@ -1,0 +1,28 @@
+# Example only (not deployed: pipelines read onboarding/<env>/*.yaml). A Foundry project's prompt agents (ADR-050):
+# they call /foundry/openai from Microsoft's managed agent inference plane with the project's managed identity, so
+# the file has no network and works only where the environment has the Foundry entrance (foundry_agents_enabled).
+# Copy it to onboarding/dev/<app>.yaml and replace the all-zero placeholder; CI refuses it in onboarding/dev and prod.
+#   object_id:    the project identity's object (principal) ID from the workload infra's Terraform output (its
+#                 onboarding output holds this whole file; aiplz-platform modules/agent-landing-zone, an agent of kind
+#                 foundry).
+#   landing_zone: the workload's landing zone, whose Foundry resource holds the project: the onboarding writes the
+#                 project's gateway connection there, with the agent's gateway key (ADR-053). The owner and
+#                 PHI-boundary rules apply as for any agent, and nothing is peered (ADR-052).
+#   callers:      exactly one, the project itself (proj-agent-<landing_zone>-<agent code>-<env>).
+app: staff-assistant-foundry
+kind: foundry-project
+landing_zone: sta              # required: the landing zone whose Foundry resource holds the project
+env: dev
+owner_group: grp-agent-sta-devs
+data_origin: synthetic         # made-up data only in the lab, whatever the classification below
+callers:                       # exactly one: the Foundry project's system-assigned identity
+  - name: proj-agent-sta-fdry-dev
+    object_id: 00000000-0000-0000-0000-000000000000
+models: [gpt-5-mini]           # the project connection lists these as <connection>/<deployment>
+limits:
+  tokens_per_minute: 5000
+  tokens_per_month: 500000
+content_safety:
+  prompt_shields: true
+data_protection:
+  data_classification: confidential  # anonymize: the agents' prompts and tool calls are masked, answers restored

@@ -1,0 +1,49 @@
+# The staff assistant (agents/staff-assistant, one container agent of the workload): Python project settings (ruff,
+# pytest). Dependencies are pinned in requirements.in and locked with hashes in requirements.txt (runtime) and
+# requirements-dev.txt (tests); the image installs the lock, not this file.
+[project]
+name = "staff-assistant"
+version = "1.0.0"
+description = "Answers hospital staff questions about synthetic admin policies through the private AI gateway."
+requires-python = ">=3.12"
+
+# ------------------------------------------------------------------------------------------------ ruff
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+src = ["."]
+
+[tool.ruff.lint]
+select = [
+  "E", "W", "F",  # pycodestyle, pyflakes
+  "I",            # import order
+  "B",            # bugbear
+  "UP",           # pyupgrade
+  "S",            # bandit (security)
+  "N",            # naming
+  "SIM",          # simplify
+  "C4",           # comprehensions
+  "PTH",          # pathlib
+  "ASYNC",        # async pitfalls
+  "PT",           # pytest style
+  "RUF",          # ruff-specific
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Unit tests assert, use fake tokens and look-alike characters on purpose. The smoke package (smoke/) is
+# production code run by the job, so it keeps every rule.
+"**/tests/**" = ["S101", "S105", "S106", "RUF001"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["staff_assistant", "smoke", "fakes"]
+
+# ------------------------------------------------------------------------------------------------ pytest
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+# This folder holds the staff_assistant package and the smoke package the job runs; tests/ the unit tests and fakes.
+pythonpath = [".", "tests"]
+# No .pytest_cache in the repository (it lives in OneDrive): the cache provider is off.
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib", "-p", "no:cacheprovider"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

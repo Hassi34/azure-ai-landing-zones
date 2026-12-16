@@ -1,0 +1,26 @@
+name: aigw-dev
+workload: aigw
+repository: zava-ai-platform
+subscription:
+  id: "a1a1a1a1-0000-4000-8000-000000000001"
+  display_name: sub-aigw-dev
+  management_group_id: zava-ai-platform
+tags:
+  owner: AI-Platform-Ops
+  cost_center: ai-platform
+  application: ai-gateway
+  data_classification: PHI
+  criticality: Tier2
+buget:
+  amount: 100
+budget:
+  amount: 100
+resource_providers:
+  - Microsoft.ApiManagement
+environments:
+  dev:
+    spoke:
+      ip_pool: non-prod
+    role_assignments:
+      - group: AI-Platform-Ops
+        role: Contributor

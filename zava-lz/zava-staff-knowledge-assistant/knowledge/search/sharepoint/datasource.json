@@ -1,0 +1,10 @@
+{
+  "name": "${DATASOURCE_NAME}",
+  "description": "Document library of the synthetic SharePoint site ${SITE_URL}. Application permissions through the platform's indexer app registration; the Search managed identity signs in through the app's federated credential, so no secret is stored (ska ADR-0109).",
+  "type": "sharepoint",
+  "credentials": {
+    "connectionString": "SharePointOnlineEndpoint=${SITE_URL};ApplicationId=${SHAREPOINT_APP_CLIENT_ID};FederatedCredentialApplicationId=${SEARCH_IDENTITY_APP_ID};TenantId=${TENANT_ID}"
+  },
+  "container": { "name": "defaultSiteLibrary", "query": null },
+  "indexerPermissionOptions": [ "userIds", "groupIds" ]
+}

@@ -1,0 +1,194 @@
+# The staff assistant workload's deployment for one environment (brief §5.9, §5.11, aiplz-platform ADR-052): one landing
+# zone, every agent of the workload. Used by this repository's pipelines in project agent-sta (ADR-047):
+# agent-staff-assistant-cd, -ci (apply: false), -up (mode up) and -down (mode down).
+#   mode up:   [images] -> infra (landing zone + per agent its identity or Foundry project, and each container agent's
+#              app and test job, by digest) -> [smoke test per container agent -> move its env-<env>]
+#              The images come from `imageSource`, one per container agent (step outputs images, ref_<name>_<code>,
+#              runtimeEnabled of job image, step image):
+#                build   the CD build stage `imageStage` (stages/build.yml)
+#                envTag  -up: each agent's digest behind env-<env>; prod falls back to env-dev ("the digest dev
+#                        tested"); an agent without a tag yet: no app and job for it, warning
+#                current CI: the image each agent runs now, so the plan shows infrastructure changes only
+#              last stages: agent_<env>_smoke with smokeTest, else plan_agent_<env>_infra, apply_agent_<env>_infra
+#   mode down: runtime_enabled=false (Container Apps environment, every app and job removed; VNet, identities and
+#              Foundry projects stay). last stage: agent_<env>_down. false is the variable's default, so this mode
+#              passes no TF_VAR_runtime_enabled: a "false" in the unit's env reaches Terraform as "False" (the
+#              template object re-renders it), which Terraform refuses as a bool.
+# Templates come from aiplz-platform (@platform): the consuming pipeline declares that repository resource.
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  # The workload's container agents, <name>:<code> (infra/agents.tf); tests/test_workload.py keeps this list, the one
+  # in stages/build.yml, infra/agents.tf and the agents/<name>/ folders in step.
+  - name: agents
+    type: object
+    default:
+      - "staff-assistant:asst"
+  - name: mode
+    type: string
+    default: up
+    values: [up, down]
+  - name: apply
+    type: boolean
+    default: true
+  - name: imageSource
+    type: string
+    default: envTag
+    values: [build, envTag, current]
+  - name: imageStage # imageSource build: the stage that built the image
+    type: string
+    default: ""
+  - name: smokeTest
+    type: boolean
+    default: false
+  - name: promoteTag # after a green smoke test, move env-<env> to the deployed digest
+    type: boolean
+    default: false
+  - name: gateStage
+    type: string
+    default: ""
+  - name: dependsOn
+    type: object
+    default: []
+  - name: condition # extra condition for the infra plan, ANDed (prod in CD: dev's smoke test passed)
+    type: string
+    default: "true"
+  - name: agentAlias # this repository's alias: self (no platform pipeline checks it out, ADR-047)
+    type: string
+    default: self
+    values: [self]
+  - name: platformAlias # aiplz-platform's alias: platform here (self only if aiplz-platform itself ran this)
+    type: string
+    default: platform
+    values: [self, platform]
+
+stages:
+  - ${{ if eq(parameters.mode, 'up') }}:
+      - ${{ if ne(parameters.imageSource, 'build') }}:
+          - stage: agent_${{ parameters.environment }}_image
+            displayName: Image (${{ parameters.environment }})
+            dependsOn:
+              - ${{ each d in parameters.dependsOn }}:
+                  - ${{ d }}
+              - ${{ if ne(parameters.gateStage, '') }}:
+                  - ${{ parameters.gateStage }}
+            ${{ if eq(parameters.gateStage, '') }}:
+              condition: and(not(failed()), not(canceled()))
+            ${{ else }}:
+              condition: and(not(failed()), not(canceled()), eq(dependencies.${{ parameters.gateStage }}.outputs['gate.check.isUp'], 'true'))
+            jobs:
+              - job: image
+                displayName: Which image runs in ${{ parameters.environment }}
+                timeoutInMinutes: 10
+                variables:
+                  - group: vg-aiplz-common
+                  - group: vg-aiplz-${{ parameters.environment }}
+                steps:
+                  - template: pipelines/templates/steps/checkout.yml@platform
+                    parameters:
+                      platformAlias: ${{ parameters.platformAlias }}
+                  - ${{ if eq(parameters.imageSource, 'envTag') }}:
+                      - template: pipelines/templates/steps/azure-cli.yml@platform
+                        parameters:
+                          name: image
+                          displayName: Each agent's digest behind env-${{ parameters.environment }}
+                          serviceConnection: sc-agent-staff-assistant-${{ parameters.environment }}-apply
+                          identity: AGENT_STA_APPLY
+                          script: >-
+                            python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/image_tags.py" resolve
+                            --suffix "$(NAME_SUFFIX)" --environment ${{ parameters.environment }}
+                            --agents ${{ join(' ', parameters.agents) }}
+                  - ${{ else }}:
+                      - template: pipelines/templates/steps/azure-cli.yml@platform
+                        parameters:
+                          name: image
+                          displayName: Image each agent runs now
+                          serviceConnection: sc-agent-staff-assistant-${{ parameters.environment }}-plan
+                          identity: AGENT_STA_PLAN
+                          script: >-
+                            python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/image_tags.py" current
+                            --environment ${{ parameters.environment }} --location "$(LOCATION)"
+                            --agents ${{ join(' ', parameters.agents) }}
+
+      - template: pipelines/templates/stages/terraform-stack.yml@platform
+        parameters:
+          stageId: agent_${{ parameters.environment }}_infra
+          displayName: landing zone + agents (${{ parameters.environment }})
+          environment: ${{ parameters.environment }}
+          repository: agent-staff-assistant
+          repositoryAlias: ${{ parameters.agentAlias }}
+          platformAlias: ${{ parameters.platformAlias }}
+          identity: AGENT_STA
+          root: infra
+          varFiles:
+            - infra/environments/${{ parameters.environment }}.tfvars
+          stateContainer: tfstate-agent-sta
+          stateKey: ${{ parameters.environment }}/infra.tfstate
+          gitAuth: true
+          apply: ${{ parameters.apply }}
+          dependsOn:
+            - ${{ coalesce(parameters.imageStage, format('agent_{0}_image', parameters.environment)) }}
+            - ${{ each d in parameters.dependsOn }}:
+                - ${{ d }}
+          gateStage: ${{ parameters.gateStage }}
+          condition: ${{ parameters.condition }}
+          planVariables:
+            agentImages: $[ stageDependencies.${{ coalesce(parameters.imageStage, format('agent_{0}_image', parameters.environment)) }}.image.outputs['image.images'] ]
+            agentRuntimeEnabled: $[ stageDependencies.${{ coalesce(parameters.imageStage, format('agent_{0}_image', parameters.environment)) }}.image.outputs['image.runtimeEnabled'] ]
+          # images: a JSON object, which Terraform reads as a map(string) from TF_VAR_images.
+          planEnv:
+            TF_VAR_images: $(agentImages)
+            TF_VAR_runtime_enabled: $(agentRuntimeEnabled)
+          env:
+            TF_VAR_gateway_config_principal_id: $(GWCFG_APPLY_PRINCIPAL_ID)
+
+      - ${{ if and(eq(parameters.smokeTest, true), eq(parameters.apply, true)) }}:
+          - template: smoke-test.yml
+            parameters:
+              environment: ${{ parameters.environment }}
+              agents: ${{ parameters.agents }}
+              dependsOn:
+                - plan_agent_${{ parameters.environment }}_infra
+                - apply_agent_${{ parameters.environment }}_infra
+              gateStage: ${{ parameters.gateStage }}
+              imageStage: ${{ coalesce(parameters.imageStage, format('agent_{0}_image', parameters.environment)) }}
+              promoteTag: ${{ parameters.promoteTag }}
+              platformAlias: ${{ parameters.platformAlias }}
+
+  - ${{ if eq(parameters.mode, 'down') }}:
+      - stage: agent_${{ parameters.environment }}_down
+        displayName: Agents' runtime off (${{ parameters.environment }})
+        dependsOn:
+          - ${{ each d in parameters.dependsOn }}:
+              - ${{ d }}
+          - ${{ if ne(parameters.gateStage, '') }}:
+              - ${{ parameters.gateStage }}
+        ${{ if eq(parameters.gateStage, '') }}:
+          condition: succeeded()
+        ${{ else }}:
+          condition: and(succeeded(), eq(dependencies.${{ parameters.gateStage }}.outputs['gate.check.isUp'], 'true'))
+        jobs:
+          - template: pipelines/templates/jobs/terraform-destroy.yml@platform
+            parameters:
+              displayName: runtime_enabled=false (${{ parameters.environment }})
+              environment: ${{ parameters.environment }}
+              repository: agent-staff-assistant
+              repositoryAlias: ${{ parameters.agentAlias }}
+              platformAlias: ${{ parameters.platformAlias }}
+              identity: AGENT_STA
+              stateContainer: tfstate-agent-sta
+              gitAuth: true
+              units:
+                - title: terraform apply infra with runtime_enabled=false
+                  command: converge
+                  root: infra
+                  stateKey: ${{ parameters.environment }}/infra.tfstate
+                  varFiles:
+                    - infra/environments/${{ parameters.environment }}.tfvars
+                  instances: single
+                  instanceVariable: ""
+                  # No TF_VAR_runtime_enabled: its default, false, turns the runtime off (see the header).
+                  env:
+                    TF_VAR_images: "{}"
+                    TF_VAR_gateway_config_principal_id: $(GWCFG_APPLY_PRINCIPAL_ID)

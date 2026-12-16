@@ -1,0 +1,56 @@
+# Agent portal deployment (portal ADR-0114). One environment per run, chosen by branch (platform ADR-0017,
+# ADR-0056):
+#   develop             → dev: plan, apply and deploy, no approval
+#   main                → prod: plan, then apply and deploy after approval on the portal-prod environment
+#   release/*, hotfix/* → prod: plan only
+#   any other branch    → dev: plan only
+# action=destroy plans `-destroy` for the environment's infrastructure and applies it on its branch
+# (lab lifecycle, platform ADR-0122); the Cosmos DB account needs allowProtectedDeletes.
+trigger:
+  branches:
+    include: [develop, main, release/*, hotfix/*]
+  paths:
+    include: [app, infra, pipelines, .terraform-version]
+    exclude: [docs]
+
+pr: none
+
+parameters:
+  - name: action
+    displayName: Action
+    type: string
+    default: apply
+    values: [apply, destroy]
+  - name: allowProtectedDeletes
+    displayName: Allow deleting protected resources (Cosmos DB, identity, registry, workspaces)
+    type: boolean
+    default: false
+
+resources:
+  repositories:
+    # Shared pipeline templates and scripts, and modules/{naming,tags,subnet-baseline,private-endpoint}
+    # that infra/ calls by relative path. Pinned to main for now; move to refs/tags/pipelines/vX.Y.Z once
+    # zava-platform tags its pipelines (platform ADR-0113).
+    - repository: zava-platform
+      type: git
+      name: zava-platform
+      ref: refs/heads/main
+
+pool:
+  name: mdp-devops-eus2-001
+
+stages:
+  - ${{ if or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'), startsWith(variables['Build.SourceBranch'], 'refs/heads/hotfix/')) }}:
+      - template: templates/portal-environment.yml
+        parameters:
+          environment: prod
+          applyBranch: refs/heads/main
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+  - ${{ else }}:
+      - template: templates/portal-environment.yml
+        parameters:
+          environment: dev
+          applyBranch: refs/heads/develop
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}

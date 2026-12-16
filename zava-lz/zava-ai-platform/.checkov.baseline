@@ -1,0 +1,275 @@
+{
+    "failed_checks": [
+        {
+            "file": "/../zava-platform/modules/subnet-baseline/main.tf",
+            "findings": [
+                {
+                    "resource": "module.agent_landing_zone.module.subnet.network_security_group",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.module.subnet.subnet",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/agent-landing-zone/main.app.tf",
+            "findings": [
+                {
+                    "resource": "module.agent_landing_zone.app_configuration",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.container_registry",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.key_vault",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/agent-landing-zone/main.data.tf",
+            "findings": [
+                {
+                    "resource": "module.agent_landing_zone.agent_storage",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.cosmos",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.documents_storage",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.search",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/agent-landing-zone/main.monitoring.tf",
+            "findings": [
+                {
+                    "resource": "module.agent_landing_zone.application_insights",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/agent-landing-zone/main.optional.tf",
+            "findings": [
+                {
+                    "resource": "module.agent_landing_zone.postgresql",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.agent_landing_zone.workload_identity",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/gateway/modules/apim/main.tf",
+            "findings": [
+                {
+                    "resource": "module.apim.service",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/gateway/modules/app-hosting/main.tf",
+            "findings": [
+                {
+                    "resource": "module.app_hosting.ase",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.app_hosting.dns",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/gateway/modules/cognitive-service/main.tf",
+            "findings": [
+                {
+                    "resource": "module.content_safety_service.account",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.language_service.account",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/gateway/modules/cosmosdb/main.tf",
+            "findings": [
+                {
+                    "resource": "module.cosmosdb.cosmos",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/gateway/modules/eventhub/main.tf",
+            "findings": [
+                {
+                    "resource": "module.eventhub.namespace",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/gateway/modules/foundry/main.tf",
+            "findings": [
+                {
+                    "resource": "module.foundry.account",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/gateway/modules/key-vault/main.tf",
+            "findings": [
+                {
+                    "resource": "module.key_vault.key_vault",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/gateway/modules/logic-app/main.tf",
+            "findings": [
+                {
+                    "resource": "module.logic_app.service_plan",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.logic_app.storage",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/gateway/modules/monitoring/main.tf",
+            "findings": [
+                {
+                    "resource": "module.monitoring.app_insights",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.monitoring.log_analytics",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/gateway/modules/networking/main.tf",
+            "findings": [
+                {
+                    "resource": "module.networking.nsg",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.networking.spoke_subnet",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.networking.vnet",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/gateway/modules/private-dns/main.tf",
+            "findings": [
+                {
+                    "resource": "module.private_dns.zone",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/gateway/stacks/platform/identities.tf",
+            "findings": [
+                {
+                    "resource": "identity[\"apim\"]",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "identity[\"usage\"]",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        }
+    ]
+}

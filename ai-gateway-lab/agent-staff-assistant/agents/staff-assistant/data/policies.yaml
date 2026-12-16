@@ -1,0 +1,101 @@
+# Synthetic hospital admin policy snippets: the staff assistant's whole knowledge base.
+# Invented for the lab (data_classification: synthetic). They describe no real organisation, person or patient.
+# Each snippet is embedded once at start-up; the assistant ranks them per question and answers only from the top ones.
+# Ids are stable: answers cite them, tests assert on them.
+version: 1
+snippets:
+  - id: LEAVE-01
+    category: leave
+    title: Requesting annual leave
+    text: >-
+      Request annual leave in the staff self-service portal at least four weeks before the first day off.
+      Your line manager approves or declines within five working days. Requests of more than ten consecutive
+      working days also need the department lead's approval. Unused leave of up to five days carries over to the next year.
+
+  - id: LEAVE-02
+    category: leave
+    title: Reporting sickness absence
+    text: >-
+      If you are unwell and cannot work, phone your line manager or the shift coordinator at least two hours before
+      your shift starts, then record the absence in the self-service portal on your first day off. From the eighth
+      calendar day of absence you need a fit note. A return-to-work conversation with your manager follows every absence.
+
+  - id: LEAVE-03
+    category: leave
+    title: Parental and carer's leave
+    text: >-
+      Staff with six months' service can take up to 26 weeks of paid parental leave and up to five days of paid
+      carer's leave a year. Tell People Services at least eight weeks before parental leave starts using the leave
+      form in the portal. Keeping-in-touch days are optional and paid at your normal rate.
+
+  - id: IT-01
+    category: it-access
+    title: Getting access to a new system
+    text: >-
+      Ask for access to any hospital system through an access request in the IT service portal. Your line manager
+      approves the request and the system owner grants the role. Standard access is ready within two working days.
+      Access ends automatically on your last working day or when you move to a role that no longer needs it.
+
+  - id: IT-02
+    category: it-access
+    title: Passwords and multi-factor authentication
+    text: >-
+      Your password must be at least 14 characters and is never shared, written down or sent by email. Multi-factor
+      authentication is required for every remote sign-in. If you are locked out, use the self-service reset page or
+      call the IT service desk, which verifies your identity before resetting anything. IT staff never ask for your password.
+
+  - id: IT-03
+    category: it-access
+    title: Lost or stolen devices
+    text: >-
+      Report a lost or stolen laptop, phone or tablet to the IT service desk within one hour of noticing, at any time
+      of day. The device is locked and wiped remotely. You will also be asked to file a short security incident form.
+      A replacement device is issued after the report is complete.
+
+  - id: BADGE-01
+    category: badges
+    title: Getting your first staff badge
+    text: >-
+      New starters collect their photo ID badge from the Security Office on their first day, bringing the welcome
+      letter and one form of photo identification. The badge opens the doors your role needs and must be worn
+      visibly above the waist at all times on site.
+
+  - id: BADGE-02
+    category: badges
+    title: Lost, damaged or forgotten badges
+    text: >-
+      Report a lost badge to the Security Office straight away so it can be deactivated. A replacement costs nothing
+      the first time and is ready within one working day. If you forget your badge, the Security Office issues a
+      temporary day badge after checking your identity; it stops working at midnight.
+
+  - id: PARK-01
+    category: parking
+    title: Staff parking permits
+    text: >-
+      Apply for a staff parking permit in the self-service portal. Permits are allocated by commuting distance and
+      shift pattern, and the monthly charge is deducted from salary. Permit holders may park in staff car parks B and C
+      only; car park A is for visitors. Permits are not transferable between vehicles without updating the portal.
+
+  - id: PARK-02
+    category: parking
+    title: Night shift parking and the shuttle
+    text: >-
+      Staff working shifts that start after 19:00 or end before 07:00 may park free of charge in car park A between
+      18:00 and 08:00 without a permit. A free shuttle runs every 20 minutes between the station and the main entrance
+      from 06:00 to 23:00. Security staff can escort you to your car on request at any time.
+
+  - id: TRAIN-01
+    category: training
+    title: Mandatory training
+    text: >-
+      Complete the mandatory training modules in the learning portal within 30 days of starting and renew them every
+      year: information governance, fire safety, safeguarding awareness and cyber security. Your manager can see your
+      completion status. Time spent on mandatory training counts as working time.
+
+  - id: ROTA-01
+    category: rota
+    title: Swapping shifts
+    text: >-
+      You may swap a shift with a colleague of the same role and grade if both of you agree and the swap is recorded
+      in the rostering system at least 48 hours in advance. The shift coordinator confirms the swap. Swaps must not
+      leave either person working more than 48 hours a week on average or without 11 hours' rest between shifts.

@@ -1,0 +1,59 @@
+# Every stage of one portal environment (portal ADR-0114).
+#   apply:   validate ─► plan/apply infra ─┐
+#            build ────────────────────────┴─► deploy app (environment's branch only)
+#   destroy: plan -destroy ─► apply (approval on prod). No validate, build or deploy: a teardown is never
+#            blocked by repository checks (platform ADR-0122).
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: applyBranch
+    type: string
+  - name: action
+    type: string
+    values: [apply, destroy]
+  - name: allowProtectedDeletes
+    type: boolean
+
+stages:
+  - ${{ if eq(parameters.action, 'apply') }}:
+      - stage: validate
+        displayName: Validate
+        dependsOn: []
+        jobs:
+          - template: validate.yml
+
+      - stage: build
+        displayName: Build
+        dependsOn: [validate]
+        jobs:
+          - template: build.yml
+
+  - template: pipelines/templates/stages/terraform-layer.yml@zava-platform
+    parameters:
+      layer: portal # vg-portal-<env>, sc-portal-<env>-plan|apply, environment portal-<env> (vending)
+      environment: ${{ parameters.environment }}
+      stack: infra
+      sourceRoot: $(Pipeline.Workspace)/s/zava-agent-portal
+      workingDirectory: infra
+      varFiles:
+        - environments/${{ parameters.environment }}.tfvars
+      stateKey: infra.tfstate
+      applyBranch: ${{ parameters.applyBranch }}
+      action: ${{ parameters.action }}
+      allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+      ${{ if eq(parameters.action, 'apply') }}:
+        dependsOn: [validate]
+      platformRoot: $(Pipeline.Workspace)/s/zava-platform
+      terraformVersionFile: $(Pipeline.Workspace)/s/zava-agent-portal/.terraform-version
+      checkoutSteps:
+        - checkout: self
+          path: s/zava-agent-portal
+        - checkout: zava-platform
+          path: s/zava-platform
+
+  - ${{ if eq(parameters.action, 'apply') }}:
+      - template: deploy.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          applyBranch: ${{ parameters.applyBranch }}

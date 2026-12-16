@@ -1,0 +1,48 @@
+# ---------------------------------------------------------------------------------------------------------------------
+# Kept elsewhere: setup.sh clones these next to this repository's own files.
+# ---------------------------------------------------------------------------------------------------------------------
+# Microsoft reference repositories (GitHub, pinned in setup.sh)
+/Enterprise-Scale/
+/agent-landing-zone/
+/terraform-ai-gateway-landing-zone/
+# The lab's three repositories ARE kept here (ai-gateway-lab/<repo>/, with placeholders). Your working copies, with
+# your values, live in $LAB (python3 ai-gateway-lab/lab.py copy), outside this repository.
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Never public
+# ---------------------------------------------------------------------------------------------------------------------
+# Real values (tenant, subscription, object IDs, mailbox, organisation) and the pre-scrub backup
+/_private/
+# The first attempt: git bundles and old git folders, whose commits carry personal details that can't be cleaned
+/_archive/
+# Built guide pages: a local build carries the real values (setup.sh builds them)
+/ai-gateway-lab/lab-guide/*.html
+
+# Terraform: state, plans, local settings and overrides
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+*.auto.tfvars
+*.backend.hcl
+backend.hcl
+*_override.tf
+.terraform/
+crash.log
+
+# Secrets and local environment
+.env
+.env.*
+*.pem
+*.pfx
+*.key
+.claude/settings.local.json
+
+# Tool caches and OS files
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+node_modules/
+.ipynb_checkpoints/
+.DS_Store

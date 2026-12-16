@@ -1,0 +1,18 @@
+# Install pinned tools (platform ADR-0114, ADR-0130).
+parameters:
+  - name: tools
+    type: object
+    default: [terraform]
+  - name: platformRoot # where zava-platform is checked out
+    type: string
+    default: $(Build.SourcesDirectory)
+  - name: terraformVersionFile # .terraform-version of the repository being deployed; empty: zava-platform's
+    type: string
+    default: ""
+
+steps:
+  - bash: bash "${{ parameters.platformRoot }}/pipelines/scripts/install-tools.sh" ${{ join(' ', parameters.tools) }}
+    displayName: Install ${{ join(', ', parameters.tools) }}
+    env:
+      REPO_ROOT: ${{ parameters.platformRoot }}
+      TERRAFORM_VERSION_FILE: ${{ parameters.terraformVersionFile }}

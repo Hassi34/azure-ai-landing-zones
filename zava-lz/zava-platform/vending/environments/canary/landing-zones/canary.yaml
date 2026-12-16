@@ -1,0 +1,47 @@
+# Canary landing zone — a ska (Corp-PHI) mirror in the canary tree (platform ADR-0068, ADR-0259)
+# Schema: ../../../README.md#definition-files (platform ADR-0251). Values: platform ADR-0019, ADR-0078,
+# ADR-0120 (subscriptions and budgets), ADR-0021 (tags), ADR-0063 (criticality), ADR-0082 (/22 spokes).
+
+name: canary
+workload: ska
+repository: zava-ai-platform # the agent landing zone template's release test deploys here
+
+subscription:
+  # TODO(owner): the real subscription ID, once it is confirmed which subscription plays this role.
+  # Plans stop while a placeholder (00000000-0000-0000-0000-…) is set.
+  id: "00000000-0000-0000-0000-000000000007"
+  display_name: sub-canary
+  management_group_id: zava-corp-phi-canary
+
+tags:
+  owner: Platform-Owners
+  cost_center: platform
+  application: canary
+  data_classification: PHI # required by the corp-phi archetype in the canary tree too
+  criticality: Tier2
+
+budget:
+  amount: 50
+
+resource_providers:
+  - Microsoft.App
+  - Microsoft.AppConfiguration
+  - Microsoft.CognitiveServices
+  - Microsoft.ContainerRegistry
+  - Microsoft.DBforPostgreSQL
+  - Microsoft.DocumentDB
+  - Microsoft.DurableTask
+  - Microsoft.Search
+
+# Rights outside this subscription (platform ADR-0123): App Insights joins the hub AMPLS. No gateway in the
+# canary tree, so no trace workspace link.
+access:
+  hub_ampls: true
+
+environments:
+  canary:
+    spoke:
+      ip_pool: non-prod # the canary tree is in the AVNM scope; the spoke peers to the one hub
+    role_assignments:
+      - group: Platform-Contributors
+        role: Contributor

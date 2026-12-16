@@ -1,0 +1,96 @@
+# Apply job (ADR-033): a deployment job on the Azure DevOps environment <repository>-<env> (approvals on -prod),
+# signed in as the apply identity. It applies exactly the saved plan(s) of the artifact, then — while maxPasses > 1 —
+# re-plans with the apply identity and applies again if changes remain (the gateway's pass 2, ADR-035). The stage
+# around it runs only when the plan has changes, so an unchanged plan never asks for an approval.
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: repository
+    type: string # aiplz-platform, aiplz-gateway-config or agent-<name> (checked in steps/checkout.yml)
+  - name: repositoryAlias
+    type: string
+    default: self
+    values: [self, platform, gwcfg]
+  - name: platformAlias
+    type: string
+    values: [self, platform]
+  - name: identity
+    type: string # PLATFORM, GWCFG or AGENT_<CODE> (checked in steps/azure-cli.yml)
+  - name: displayName
+    type: string
+  - name: root
+    type: string
+  - name: varFiles # used only by re-plan passes
+    type: object
+    default: []
+  - name: stateContainer
+    type: string
+  - name: stateKey
+    type: string
+  - name: instanceVariable
+    type: string
+    default: ""
+  - name: maxPasses
+    type: number
+    default: 1
+  - name: fetchDepth
+    type: number
+    default: 1
+  - name: gitAuth
+    type: boolean
+    default: false
+  - name: artifactName # the plan job's artifact
+    type: string
+  - name: env # environment for re-plan passes (the saved plan already holds its variables)
+    type: object
+    default: {}
+
+jobs:
+  - deployment: apply
+    displayName: ${{ parameters.displayName }}
+    environment: ${{ parameters.repository }}-${{ parameters.environment }}
+    timeoutInMinutes: 60
+    variables:
+      - group: vg-aiplz-common
+      - group: vg-aiplz-${{ parameters.environment }}
+      - name: TF_PLUGIN_CACHE_DIR
+        value: $(Agent.TempDirectory)/tf-plugin-cache
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+            - download: current
+              artifact: ${{ parameters.artifactName }}
+              displayName: Download the saved plan
+            - template: ../steps/checkout.yml
+              parameters:
+                platformAlias: ${{ parameters.platformAlias }}
+                repository: ${{ parameters.repository }}
+                repositoryAlias: ${{ parameters.repositoryAlias }}
+                fetchDepth: ${{ parameters.fetchDepth }}
+            - template: ../steps/install-terraform.yml
+              parameters:
+                repository: ${{ parameters.repository }}
+            - ${{ if eq(parameters.gitAuth, true) }}:
+                - template: ../steps/git-auth.yml
+            - template: ../steps/azure-cli.yml
+              parameters:
+                name: apply
+                displayName: terraform apply (sc-${{ parameters.repository }}-${{ parameters.environment }}-apply)
+                serviceConnection: sc-${{ parameters.repository }}-${{ parameters.environment }}-apply
+                identity: ${{ parameters.identity }}_APPLY
+                terraformVariables: true
+                env: ${{ parameters.env }}
+                script: >-
+                  python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/terraform_stack.py" apply
+                  --chdir "$(Pipeline.Workspace)/s/${{ parameters.repository }}/${{ parameters.root }}"
+                  --repository-root "$(Pipeline.Workspace)/s/${{ parameters.repository }}"
+                  --tenant-id "$(TENANT_ID)" --subscription-id "$(SUBSCRIPTION_ID)"
+                  --state-resource-group "$(STATE_RESOURCE_GROUP)" --state-account "$(STATE_STORAGE_ACCOUNT)"
+                  --state-container "${{ parameters.stateContainer }}" --state-key "${{ parameters.stateKey }}"
+                  --var-file "${{ join(',', parameters.varFiles) }}"
+                  --instance-variable "${{ parameters.instanceVariable }}"
+                  --plan-dir "$(Pipeline.Workspace)/${{ parameters.artifactName }}"
+                  --data-dir "$(Agent.TempDirectory)/tfdata"
+                  --max-passes ${{ parameters.maxPasses }}

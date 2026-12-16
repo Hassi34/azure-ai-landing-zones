@@ -1,0 +1,90 @@
+<!-- Usage event (usage pipeline, aiplz-platform ADR-051): one JSON event per authenticated request to Event Hubs
+     through the platform's logger ${logger_id}; the usage ledger function writes it to
+     AiplzUsage_CL. Counts and metadata only: the request body is never read, and of the answer only its usage block
+     and model name; of the gateway key, its subscription and product IDs (aiplz-subscription and aiplz-product, set
+     by the API policy, ADR-053), never the key. aiplz-usage-recorded keeps it to one event per request; aiplz-usage-refusal and
+     aiplz-usage-status, set right before a return-response, say the gateway answered itself (outcome refused). Calls
+     without a valid token (403 private_access_only, 401) leave no event: they stay in the gateway logs, so the
+     internet cannot write to the ledger (AI Citadel records key rejections only on request, for the same reason).
+     Field names follow AI Citadel's usage event where they mean the same thing. -->
+<choose>
+    <when condition="@(!context.Variables.ContainsKey("aiplz-usage-recorded") && context.Variables.ContainsKey("caller-oid"))">
+        <log-to-eventhub logger-id="${logger_id}">@{
+            var refusal = context.Variables.GetValueOrDefault<string>("aiplz-usage-refusal", "");
+            var outcome = refusal != "" ? "refused" : (context.LastError != null ? "error" : "response");
+            var status = outcome == "refused" ? context.Variables.GetValueOrDefault<int>("aiplz-usage-status", 0) : context.Response.StatusCode;
+            var errorCode = outcome == "refused" ? refusal : (outcome == "error" ? context.Variables.GetValueOrDefault<string>("aiplz-error-code", "gateway_error") : "");
+            var template = context.Operation == null ? "" : (context.Operation.UrlTemplate ?? "");
+            var operation = template.IndexOf("/chat/completions", StringComparison.Ordinal) >= 0 ? "chat" : (template.IndexOf("/embeddings", StringComparison.Ordinal) >= 0 ? "embeddings" : "");
+            var deployment = context.Request.MatchedParameters.GetValueOrDefault("deployment-id", "");
+            var traceparent = context.Request.Headers.GetValueOrDefault("traceparent", "").Split('-');
+            var operationId = traceparent.Length == 4 && Regex.IsMatch(traceparent[1], "^[0-9a-f]{32}$") ? traceparent[1] : "";
+            var contentType = outcome == "response" ? context.Response.Headers.GetValueOrDefault("Content-Type", "") : "";
+            var stream = context.Variables.GetValueOrDefault<bool>("pii-stream", false) || contentType.IndexOf("text/event-stream", StringComparison.OrdinalIgnoreCase) >= 0;
+            long promptTokens = 0, responseTokens = 0, totalTokens = 0;
+            var tokensSource = "none";
+            var model = deployment;
+            if (outcome == "response" && !stream && contentType.IndexOf("json", StringComparison.OrdinalIgnoreCase) >= 0) {
+                try {
+                    var body = context.Response.Body.As<JObject>(preserveContent: true);
+                    if (body["model"] != null && body["model"].Type == JTokenType.String) { model = (string)body["model"]; }
+                    var usage = body["usage"] as JObject;
+                    if (usage != null) {
+                        promptTokens = usage["prompt_tokens"] != null && usage["prompt_tokens"].Type == JTokenType.Integer ? (long)usage["prompt_tokens"] : 0;
+                        responseTokens = usage["completion_tokens"] != null && usage["completion_tokens"].Type == JTokenType.Integer ? (long)usage["completion_tokens"] : 0;
+                        totalTokens = usage["total_tokens"] != null && usage["total_tokens"].Type == JTokenType.Integer ? (long)usage["total_tokens"] : promptTokens + responseTokens;
+                        tokensSource = "response";
+                    }
+                } catch { }
+            } else if (outcome == "response" && stream && context.Variables.ContainsKey("aiplz-tokens-consumed")) {
+                totalTokens = Convert.ToInt64(context.Variables["aiplz-tokens-consumed"]);
+                tokensSource = "token-limit";
+            }
+            long backendLatency = 0;
+            if (context.Variables.ContainsKey("aiplz-backend-start")) {
+                var end = context.Variables.GetValueOrDefault<long>("aiplz-backend-end", DateTime.UtcNow.Ticks);
+                backendLatency = Math.Max(0, (end - context.Variables.GetValueOrDefault<long>("aiplz-backend-start", end)) / TimeSpan.TicksPerMillisecond);
+            }
+            var entities = new JObject();
+            int entityCount = 0;
+            try {
+                foreach (var label in JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}")).Properties()) {
+                    if (label.Value.Type != JTokenType.Integer || !Regex.IsMatch(label.Name, "^[A-Z][A-Z0-9_]{0,31}$")) { continue; }
+                    entities[label.Name] = (int)label.Value;
+                    entityCount += (int)label.Value;
+                }
+            } catch { }
+            return new JObject(
+                new JProperty("id", context.RequestId.ToString()),
+                new JProperty("timestamp", DateTime.UtcNow.ToString("o")),
+                new JProperty("operationId", operationId),
+                new JProperty("env", "{{aiplz-env}}"),
+                new JProperty("entrance", context.Variables.GetValueOrDefault<string>("aiplz-entrance", "private")),
+                new JProperty("app", context.Variables.GetValueOrDefault<string>("caller-app", "unknown")),
+                new JProperty("callerKind", context.Variables.GetValueOrDefault<string>("caller-kind", "unknown")),
+                new JProperty("dataClassification", context.Variables.GetValueOrDefault<string>("data-classification", "unknown")),
+                new JProperty("apimSubscriptionId", context.Variables.GetValueOrDefault<string>("aiplz-subscription", "")),
+                new JProperty("apimProduct", context.Variables.GetValueOrDefault<string>("aiplz-product", "")),
+                new JProperty("operation", operation),
+                new JProperty("deploymentName", deployment),
+                new JProperty("model", model),
+                new JProperty("statusCode", status),
+                new JProperty("outcome", outcome),
+                new JProperty("errorCode", errorCode),
+                new JProperty("promptTokens", promptTokens),
+                new JProperty("responseTokens", responseTokens),
+                new JProperty("totalTokens", totalTokens),
+                new JProperty("tokensSource", tokensSource),
+                new JProperty("stream", stream),
+                new JProperty("durationMs", (long)context.Elapsed.TotalMilliseconds),
+                new JProperty("backendLatencyMs", backendLatency),
+                new JProperty("piiEntityCount", entityCount),
+                new JProperty("piiEntities", entities),
+                new JProperty("piiMode", context.Variables.GetValueOrDefault<string>("pii-mode", "")),
+                new JProperty("piiDetector", context.Variables.GetValueOrDefault<string>("pii-detector", "")),
+                new JProperty("schemaVersion", 1)
+            ).ToString(Newtonsoft.Json.Formatting.None);
+        }</log-to-eventhub>
+        <set-variable name="aiplz-usage-recorded" value="@(true)" />
+    </when>
+</choose>

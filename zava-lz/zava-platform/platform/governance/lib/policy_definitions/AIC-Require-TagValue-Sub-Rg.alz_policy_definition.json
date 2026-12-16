@@ -1,0 +1,86 @@
+{
+  "name": "AIC-Require-TagValue-Sub-Rg",
+  "type": "Microsoft.Authorization/policyDefinitions",
+  "properties": {
+    "policyType": "Custom",
+    "mode": "All",
+    "displayName": "Require a tag value on subscriptions and resource groups",
+    "description": "Denies (or audits) subscriptions and resource groups whose tag does not have the required value.",
+    "metadata": {
+      "category": "Tags",
+      "source": "zava-platform/platform/governance",
+      "version": "1.0.0"
+    },
+    "parameters": {
+      "tagName": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Tag name"
+        }
+      },
+      "tagValue": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Required tag value"
+        }
+      },
+      "excludedResourceGroupNamePatterns": {
+        "type": "Array",
+        "defaultValue": [],
+        "metadata": {
+          "displayName": "Excluded resource group name patterns",
+          "description": "Resource groups created by Azure services or by DeployIfNotExists policies (no tags), e.g. NetworkWatcherRG, ME_*, MC_*."
+        }
+      },
+      "effect": {
+        "type": "String",
+        "allowedValues": [
+          "Deny",
+          "Audit",
+          "Disabled"
+        ],
+        "defaultValue": "Deny",
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy."
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "anyOf": [
+              {
+                "field": "type",
+                "equals": "Microsoft.Resources/subscriptions"
+              },
+              {
+                "field": "type",
+                "equals": "Microsoft.Resources/subscriptions/resourceGroups"
+              }
+            ]
+          },
+          {
+            "field": "[concat('tags[', parameters('tagName'), ']')]",
+            "notEquals": "[parameters('tagValue')]"
+          },
+          {
+            "count": {
+              "value": "[parameters('excludedResourceGroupNamePatterns')]",
+              "name": "pattern",
+              "where": {
+                "field": "name",
+                "like": "[current('pattern')]"
+              }
+            },
+            "equals": 0
+          }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]"
+      }
+    }
+  }
+}

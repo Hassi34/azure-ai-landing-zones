@@ -1,0 +1,32 @@
+# Write an environment's lab-state tag (ADR-029) with the platform apply identity, the only one allowed to.
+# lab-up sets `up` first; lab-down sets `down` last, so a failed teardown stays `up` and the next run retries.
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: state
+    type: string
+    values: [up, down]
+  - name: platformAlias
+    type: string
+    values: [self, platform]
+
+jobs:
+  - job: lab_state
+    displayName: lab-state = ${{ parameters.state }} (${{ parameters.environment }})
+    timeoutInMinutes: 10
+    variables:
+      - group: vg-aiplz-common
+      - group: vg-aiplz-${{ parameters.environment }}
+    steps:
+      - template: ../steps/checkout.yml
+        parameters:
+          platformAlias: ${{ parameters.platformAlias }}
+      - template: ../steps/azure-cli.yml
+        parameters:
+          displayName: Set lab-state=${{ parameters.state }}
+          serviceConnection: sc-aiplz-platform-${{ parameters.environment }}-apply
+          identity: PLATFORM_APPLY
+          script: >-
+            python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/lab_state.py" set
+            --environment ${{ parameters.environment }} --location "$(LOCATION)" --state ${{ parameters.state }}

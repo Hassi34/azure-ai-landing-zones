@@ -1,0 +1,113 @@
+<fragment>
+    <!--
+        aiplz-pii-restore (outbound, ADR-048): for a chat completion answered 200, first the completion as the model
+        wrote it, placeholders included, goes to the aiplz-content trace; then aiplz-pii-anonymize's placeholders are
+        put back into choices[].message.content and into the string values of tool_calls[].function.arguments (written
+        back as JSON), so the app gets its own values, an agent's tools run with the real ones (ADR-050), and no log ever
+        holds them.
+        [[ LABEL_n ]] with spaces is accepted; a placeholder this request did not create stays as it is. The trace holds
+        the completion text only for apps in anonymize or block mode with log-content true (at most 30000 characters):
+        in detect mode the model saw the original text, so its answer may repeat it, and only sizes are logged. Streamed
+        answers are never read (anonymize mode refuses streaming). Restoring needs no service call, so it cannot fail
+        closed on its own; an error here answers 5xx gateway_error (aiplz-errors).
+        Adapted from Azure-Samples/ai-hub-gateway-solution-accelerator (frag-pii-deanonymization), which replaces in the
+        raw body. Rendered from policies/fragments/aiplz-pii-restore.xml.tftpl by stacks/apis.
+    -->
+    <choose>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("pii-operation", "") == "chat" && context.Response.StatusCode == 200 && !context.Variables.GetValueOrDefault<bool>("pii-stream", false) && !context.Response.Headers.GetValueOrDefault("Content-Type", "").Contains("text/event-stream"))">
+            <set-variable name="pii-log-completion" value="@{
+                var mode = context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize");
+                var body = context.Response.Body.As<JObject>(preserveContent: true);
+                var text = new System.Text.StringBuilder();
+                int characters = 0;
+                foreach (var choice in (body["choices"] as JArray) ?? new JArray()) {
+                    if (choice.Type != JTokenType.Object) { continue; }
+                    var message = choice["message"] as JObject;
+                    var value = message != null && message["content"] != null && message["content"].Type == JTokenType.String ? (string)message["content"] : "";
+                    characters += value.Length;
+                    text.Append("choice ").Append(Convert.ToString(choice["index"])).Append(" (").Append(Convert.ToString(choice["finish_reason"])).Append("): ").Append(value);
+                    foreach (var call in (message != null ? message["tool_calls"] as JArray : null) ?? new JArray()) {
+                        if (call.Type != JTokenType.Object) { continue; }
+                        var arguments = Convert.ToString(call.SelectToken("function.arguments"));
+                        characters += arguments.Length;
+                        text.Append(" [tool call ").Append(Convert.ToString(call.SelectToken("function.name"))).Append(": ").Append(arguments).Append(']');
+                    }
+                    text.Append('\n');
+                }
+                if (!context.Variables.GetValueOrDefault<bool>("log-content", false) || (mode != "anonymize" && mode != "block")) {
+                    return "metadata only: " + Convert.ToString(characters) + " characters of completion text and tool-call arguments";
+                }
+                var logged = text.ToString();
+                return logged.Length > 30000 ? logged.Substring(0, 30000) + " [truncated by the gateway at 30000 characters]" : logged;
+            }" />
+            <trace source="aiplz-content" severity="information">
+                <message>@(context.Variables.GetValueOrDefault<string>("pii-log-completion", ""))</message>
+                <metadata name="direction" value="completion" />
+                <metadata name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                <metadata name="entrance" value="@(context.Variables.GetValueOrDefault<string>("aiplz-entrance", "private"))" />
+                <metadata name="model" value="@{
+                    var model = context.Response.Body.As<JObject>(preserveContent: true)["model"];
+                    return model != null && model.Type == JTokenType.String ? (string)model : context.Request.MatchedParameters.GetValueOrDefault("deployment-id", "unknown");
+                }" />
+                <metadata name="deployment" value="@(context.Request.MatchedParameters.GetValueOrDefault("deployment-id", "unknown"))" />
+                <metadata name="operation" value="@(context.Operation.Id)" />
+                <metadata name="data_classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                <metadata name="pii_mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                <metadata name="detector" value="@(context.Variables.GetValueOrDefault<string>("pii-detector", "language"))" />
+                <metadata name="entity_counts" value="@(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))" />
+                <metadata name="content" value="@(context.Variables.GetValueOrDefault<string>("pii-log-completion", "").StartsWith("metadata only: ", StringComparison.Ordinal) ? "metadata-only" : "masked")" />
+            </trace>
+            <choose>
+                <when condition="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize") == "anonymize" && context.Variables.GetValueOrDefault<string>("pii-counts", "{}") != "{}")">
+                    <set-body>@{
+                        var mapping = JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-mapping", "{}"));
+                        var body = context.Response.Body.As<JObject>(preserveContent: true);
+                        var targets = new List<JValue>();
+                        var owners = new List<int>();
+                        var roots = new List<JContainer>();
+                        var calls = new List<JValue>();
+                        foreach (var choice in (body["choices"] as JArray) ?? new JArray()) {
+                            if (choice.Type != JTokenType.Object) { continue; }
+                            var message = choice["message"] as JObject;
+                            if (message == null) { continue; }
+                            var content = message["content"] as JValue;
+                            if (content != null && content.Type == JTokenType.String) { targets.Add(content); owners.Add(-1); }
+                            foreach (var call in (message["tool_calls"] as JArray) ?? new JArray()) {
+                                var argument = call.Type == JTokenType.Object ? call.SelectToken("function.arguments") as JValue : null;
+                                if (argument == null || argument.Type != JTokenType.String) { continue; }
+                                JContainer root = null;
+                                try { root = JToken.Parse((string)argument) as JContainer; } catch { root = null; }
+                                if (root == null) { targets.Add(argument); owners.Add(-1); continue; }
+                                roots.Add(root);
+                                calls.Add(argument);
+                                foreach (var leaf in root.Descendants()) {
+                                    if (leaf.Type == JTokenType.String) { targets.Add((JValue)leaf); owners.Add(roots.Count - 1); }
+                                }
+                            }
+                        }
+                        var changed = new bool[roots.Count];
+                        for (int target = 0; target < targets.Count; target++) {
+                            var text = (string)targets[target];
+                            var restored = new System.Text.StringBuilder();
+                            int last = 0;
+                            foreach (Match match in Regex.Matches(text, @"\[\[\s*([A-Z]+_[0-9]+)\s*\]\]", RegexOptions.None, TimeSpan.FromSeconds(1))) {
+                                var original = mapping[match.Groups[1].Value];
+                                restored.Append(text, last, match.Index - last);
+                                restored.Append(original != null ? (string)original : match.Value);
+                                last = match.Index + match.Length;
+                            }
+                            if (last == 0) { continue; }
+                            restored.Append(text, last, text.Length - last);
+                            targets[target].Value = restored.ToString();
+                            if (owners[target] >= 0) { changed[owners[target]] = true; }
+                        }
+                        for (int root = 0; root < roots.Count; root++) {
+                            if (changed[root]) { calls[root].Value = roots[root].ToString(Newtonsoft.Json.Formatting.None); }
+                        }
+                        return body.ToString(Newtonsoft.Json.Formatting.None);
+                    }</set-body>
+                </when>
+            </choose>
+        </when>
+    </choose>
+</fragment>

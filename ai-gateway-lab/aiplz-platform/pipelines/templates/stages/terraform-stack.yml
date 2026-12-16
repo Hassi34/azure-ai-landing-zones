@@ -1,0 +1,149 @@
+# Plan stage + apply stage for one Terraform root in one environment (ADR-033, ADR-029):
+#   plan_<stageId>   plan identity, saved plan as artifact plan-<stageId>, output hasChanges
+#   apply_<stageId>  deployment job on <repository>-<environment> with the apply identity; runs only when the plan
+#                    has changes, so an unchanged plan needs no approval; omitted when apply is false (CI)
+# With gateStage set, the plan stage runs only while the environment is up: a down environment is skipped before
+# any approval is requested (the gate job has already printed the warning).
+# Chain stacks with `after`: this plan waits for plan_<after> (and apply_<after> when applying) and is skipped if
+# either failed, but runs when the previous apply was skipped for having no changes.
+parameters:
+  - name: stageId # unique in the run; letters, digits and underscores (stage names)
+    type: string
+  - name: displayName
+    type: string
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: repository
+    type: string # aiplz-platform, aiplz-gateway-config or agent-<name> (checked in steps/checkout.yml)
+  - name: repositoryAlias
+    type: string
+    default: self
+    values: [self, platform, gwcfg]
+  - name: platformAlias
+    type: string
+    values: [self, platform]
+  - name: identity
+    type: string # PLATFORM, GWCFG or AGENT_<CODE> (checked in steps/azure-cli.yml)
+  - name: root
+    type: string
+  - name: varFiles
+    type: object
+    default: []
+  - name: stateContainer
+    type: string
+  - name: stateKey
+    type: string
+  - name: instances
+    type: string
+    default: single
+  - name: instanceVariable
+    type: string
+    default: ""
+  - name: destroy
+    type: boolean
+    default: false
+  - name: maxPasses
+    type: number
+    default: 1
+  - name: fetchDepth
+    type: number
+    default: 1
+  - name: gitAuth
+    type: boolean
+    default: false
+  - name: apply # false: plan only (CI)
+    type: boolean
+    default: true
+  - name: after # stageId of the previous stack in the chain ("" = none)
+    type: string
+    default: ""
+  - name: dependsOn # other stage names this plan waits for (not gateStage or `after`: they are added)
+    type: object
+    default: []
+  - name: gateStage # stage whose gate job decides whether this environment is up ("" = no gate)
+    type: string
+    default: ""
+  - name: condition # extra condition for the plan stage, ANDed
+    type: string
+    default: "true"
+  - name: env # environment for plan and apply (re-plan passes)
+    type: object
+    default: {}
+  - name: planEnv # environment for the plan only (values that exist only in this run, e.g. an image digest)
+    type: object
+    default: {}
+  - name: planVariables # job variables for the plan only (e.g. mapping another stage's outputs)
+    type: object
+    default: {}
+
+stages:
+  - stage: plan_${{ parameters.stageId }}
+    displayName: Plan ${{ parameters.displayName }}
+    # Expands to an empty list (no dependency) when nothing is given.
+    dependsOn:
+      - ${{ each d in parameters.dependsOn }}:
+          - ${{ d }}
+      - ${{ if ne(parameters.gateStage, '') }}:
+          - ${{ parameters.gateStage }}
+      - ${{ if ne(parameters.after, '') }}:
+          - plan_${{ parameters.after }}
+          - ${{ if eq(parameters.apply, true) }}:
+              - apply_${{ parameters.after }}
+    ${{ if eq(parameters.gateStage, '') }}:
+      condition: and(not(failed()), not(canceled()), ${{ parameters.condition }})
+    ${{ else }}:
+      condition: and(not(failed()), not(canceled()), ${{ parameters.condition }}, eq(dependencies.${{ parameters.gateStage }}.outputs['gate.check.isUp'], 'true'))
+    jobs:
+      - template: ../jobs/terraform-plan.yml
+        parameters:
+          displayName: ${{ parameters.displayName }}
+          environment: ${{ parameters.environment }}
+          repository: ${{ parameters.repository }}
+          repositoryAlias: ${{ parameters.repositoryAlias }}
+          platformAlias: ${{ parameters.platformAlias }}
+          identity: ${{ parameters.identity }}
+          root: ${{ parameters.root }}
+          varFiles: ${{ parameters.varFiles }}
+          stateContainer: ${{ parameters.stateContainer }}
+          stateKey: ${{ parameters.stateKey }}
+          instances: ${{ parameters.instances }}
+          instanceVariable: ${{ parameters.instanceVariable }}
+          destroy: ${{ parameters.destroy }}
+          fetchDepth: ${{ parameters.fetchDepth }}
+          gitAuth: ${{ parameters.gitAuth }}
+          artifactName: plan-${{ parameters.stageId }}
+          variables: ${{ parameters.planVariables }}
+          env:
+            AIPLZ_STAGE_ID: ${{ parameters.stageId }} # keeps the mapping non-empty
+            ${{ each pair in parameters.env }}:
+              ${{ pair.key }}: ${{ pair.value }}
+            ${{ each pair in parameters.planEnv }}:
+              ${{ pair.key }}: ${{ pair.value }}
+
+  - ${{ if eq(parameters.apply, true) }}:
+      - stage: apply_${{ parameters.stageId }}
+        displayName: Apply ${{ parameters.displayName }}
+        dependsOn: plan_${{ parameters.stageId }}
+        # Not succeeded(): at stage level a skipped stage further up the chain (an unchanged stack's apply) makes it
+        # false, which would skip every later apply. Ask for this plan's own result.
+        condition: and(not(failed()), not(canceled()), in(dependencies.plan_${{ parameters.stageId }}.result, 'Succeeded', 'SucceededWithIssues'), eq(dependencies.plan_${{ parameters.stageId }}.outputs['plan.plan.hasChanges'], 'true'))
+        jobs:
+          - template: ../jobs/terraform-apply.yml
+            parameters:
+              displayName: ${{ parameters.displayName }}
+              environment: ${{ parameters.environment }}
+              repository: ${{ parameters.repository }}
+              repositoryAlias: ${{ parameters.repositoryAlias }}
+              platformAlias: ${{ parameters.platformAlias }}
+              identity: ${{ parameters.identity }}
+              root: ${{ parameters.root }}
+              varFiles: ${{ parameters.varFiles }}
+              stateContainer: ${{ parameters.stateContainer }}
+              stateKey: ${{ parameters.stateKey }}
+              instanceVariable: ${{ parameters.instanceVariable }}
+              maxPasses: ${{ parameters.maxPasses }}
+              fetchDepth: ${{ parameters.fetchDepth }}
+              gitAuth: ${{ parameters.gitAuth }}
+              artifactName: plan-${{ parameters.stageId }}
+              env: ${{ parameters.env }}

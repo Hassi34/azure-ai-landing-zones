@@ -1,0 +1,30 @@
+# Repository validation for zava-agent-portal (portal ADR-0116). Runs on pushes to develop/main and as
+# PR build validation (branch policies; Azure Repos ignores YAML pr: triggers). No Azure access: validate
+# (Terraform, checkov, gitleaks, backend, frontend, pipeline tests) and build (SPA, image, Trivy).
+trigger:
+  branches:
+    include: [develop, main]
+
+pr: none
+
+resources:
+  repositories:
+    - repository: zava-platform
+      type: git
+      name: zava-platform
+      ref: refs/heads/main
+
+pool:
+  name: mdp-devops-eus2-001
+
+stages:
+  - stage: validate
+    displayName: Validate
+    jobs:
+      - template: templates/validate.yml
+
+  - stage: build
+    displayName: Build
+    dependsOn: [validate]
+    jobs:
+      - template: templates/build.yml

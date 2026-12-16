@@ -1,0 +1,20 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+*_override.tf
+*_override.tf.json
+
+# Local values: names, IDs, approver UPNs. Examples (*.example) are committed.
+*.auto.tfvars
+*.auto.tfvars.json
+*.backend.hcl
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

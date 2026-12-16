@@ -1,0 +1,13 @@
+# Checkov (make checkov; CI validate job). Every skip names the decision that accepts it; never skip silently.
+framework:
+  - terraform
+compact: true
+quiet: true
+download-external-modules: false
+skip-path:
+  - \.terraform
+  - tests/fixtures
+skip-check:
+  # Module sources by commit hash: aiplz-platform releases its modules by git tag (brief 4; data.py REPOS: "released
+  # by git tag"), here the naming contract at ref=v1.0.0 (ADR-020). Tags are created by the platform pipeline only.
+  - CKV_TF_1

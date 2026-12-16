@@ -1,0 +1,709 @@
+<fragment>
+    <!--
+        aiplz-pii-anonymize (PII step, ADR-048): personal and health data in the message text is replaced by placeholders
+        [[LABEL_n]] before content safety and the model see it, on both entrances (/openai and the Foundry entrance,
+        ADR-050). The message text includes an agent's tool traffic: tool results (role tool) and the arguments of the
+        assistant's tool calls, whose string values are masked inside the JSON. It runs for chat completions and
+        embeddings after the caller registry, whose app-<app> fragment sets data-classification, pii-mode, pii-detector, pii-extra-categories
+        and log-content from the onboarding file's data_protection block. The classification decides the mode (by default
+        public and general block, confidential anonymize, highly_confidential off; onboarding refuses the rest):
+            anonymize  mask, forward the masked request; aiplz-pii-restore puts the values back into the answer
+            block      any entity refuses the request: 403 pii_blocked
+            detect     count and trace masked, forward the original unchanged
+            off        nothing is detected; the trace holds sizes only
+        Detection, by the app's detector (pii-detector), plus a local pattern for hospital record numbers (MRN) either way:
+        language (default) is Azure AI Language PII on the Foundry account (domain none, explicit categories, logging
+        opted out), called with APIM's managed identity (Cognitive Services User on the account); deid, only where the
+        platform runs it, is the Health Data Services de-identification service (one Tag call, DeID Realtime Data User).
+        One Language call carries up to 5 documents of 5000 characters (the service limit is
+        5,120 per document, 5 per call): more message text answers 413 pii_check_too_large. Fail closed: Language
+        unreachable or in error answers 503 pii_check_unavailable, and any other failure in this step reaches aiplz-errors
+        with stage pii (also 503). Anonymize mode refuses "stream": true with 400 streaming_not_supported (a streamed
+        answer cannot be restored). The value-to-placeholder map lives only in this request's pii-mapping variable:
+        never logged, never stored. The aiplz-content trace carries the masked prompt (log-content true) or sizes only.
+        Adapted from Azure-Samples/ai-hub-gateway-solution-accelerator (frag-pii-anonymization): replacement inside the
+        JSON message text instead of the raw body, [[LABEL_n]] placeholders, one Language call, no fail-open switch.
+        Rendered from policies/fragments/aiplz-pii-anonymize.xml.tftpl by stacks/apis.
+        verify on the first deployment: analyze-text answers APIM's identity over the private endpoint (T11), the
+        api-version accepts the category names (Age and Date included), and the trace policy's output reaches App
+        Insights traces on Standard v2.
+    -->
+    <set-variable name="pii-operation" value="@{
+        var template = context.Operation.UrlTemplate ?? "";
+        if (template.StartsWith("/deployments/{deployment-id}/chat/completions", StringComparison.Ordinal)) { return "chat"; }
+        if (template.StartsWith("/deployments/{deployment-id}/embeddings", StringComparison.Ordinal)) { return "embeddings"; }
+        return "";
+    }" />
+    <choose>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("pii-operation", "") != "")">
+            <set-variable name="aiplz-stage" value="pii" />
+            <set-variable name="pii-stream" value="@{
+                try {
+                    var stream = context.Request.Body.As<JObject>(preserveContent: true)["stream"];
+                    if (stream == null) { return false; }
+                    if (stream.Type == JTokenType.Boolean) { return (bool)stream; }
+                    return string.Equals(Convert.ToString(stream), "true", StringComparison.OrdinalIgnoreCase);
+                } catch { return false; }
+            }" />
+        </when>
+    </choose>
+    <choose>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("pii-operation", "") != "" && context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize") != "off")">
+            <choose>
+                <when condition="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize") == "anonymize" && context.Variables.GetValueOrDefault<bool>("pii-stream", false))">
+                    <return-response>
+                        <set-status code="400" reason="Bad Request" />
+                        <set-header name="Content-Type" exists-action="override">
+                            <value>application/json</value>
+                        </set-header>
+                        <set-body>{"error": {"code": "streaming_not_supported", "message": "Streaming is not available for this app: its answers pass through personal data restoration."}}</set-body>
+                    </return-response>
+                </when>
+            </choose>
+            <!-- The answer is read below and in aiplz-pii-restore: ask the backend for an uncompressed body. -->
+            <set-header name="Accept-Encoding" exists-action="delete" />
+            <!-- 1. The message text, JSON-aware: chat messages[].content of every role (a string, or the text of its parts;
+                 tool results included) and embeddings input (a string or strings). An agent's tool calls
+                 (tool_calls[].function.arguments) are JSON text: each string value in them is checked with its key as
+                 context ("patient mrn: 4471923") and masked in place in step 6, so the arguments stay valid JSON;
+                 arguments that are not a JSON object or array count as plain text. Paths let step 6 write the masked text
+                 back into the same places. Record numbers are found here: the number after MRN becomes [[MRN_n]]. -->
+            <set-variable name="pii-segments" value="@{
+                var body = context.Request.Body.As<JObject>(preserveContent: true);
+                var found = new List<JToken>();
+                var arguments = new JArray();
+                var argumentTexts = new List<string>();
+                if (context.Variables.GetValueOrDefault<string>("pii-operation", "") == "chat") {
+                    var messages = body["messages"] as JArray;
+                    if (messages != null) {
+                        foreach (var message in messages) {
+                            if (message.Type != JTokenType.Object) { continue; }
+                            var content = message["content"];
+                            if (content != null && content.Type == JTokenType.String) { found.Add(content); }
+                            else if (content != null && content.Type == JTokenType.Array) {
+                                foreach (var part in content) {
+                                    if (part.Type == JTokenType.Object && part["text"] != null && part["text"].Type == JTokenType.String) { found.Add(part["text"]); }
+                                }
+                            }
+                            var calls = message["tool_calls"] as JArray;
+                            if (calls == null) { continue; }
+                            foreach (var call in calls) {
+                                var argument = call.Type == JTokenType.Object ? call.SelectToken("function.arguments") : null;
+                                if (argument == null || argument.Type != JTokenType.String) { continue; }
+                                JContainer parsed = null;
+                                try { parsed = JToken.Parse((string)argument) as JContainer; } catch { parsed = null; }
+                                if (parsed == null) { found.Add(argument); continue; }
+                                arguments.Add(argument.Path);
+                                foreach (var leaf in parsed.Descendants()) {
+                                    if (leaf.Type != JTokenType.String) { continue; }
+                                    var property = leaf.Parent as JProperty;
+                                    argumentTexts.Add((property != null ? property.Name.Replace('_', ' ').Replace('-', ' ') + ": " : "") + (string)leaf);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    var input = body["input"];
+                    if (input != null && input.Type == JTokenType.String) { found.Add(input); }
+                    if (input != null && input.Type == JTokenType.Array) {
+                        foreach (var item in input) { if (item.Type == JTokenType.String) { found.Add(item); } }
+                    }
+                }
+                var paths = new JArray();
+                var texts = new List<string>();
+                foreach (var token in found) {
+                    paths.Add(token.Path);
+                    texts.Add((string)token);
+                }
+                texts.AddRange(argumentTexts);
+                var mrn = new JArray();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var text in texts) {
+                    foreach (Match match in Regex.Matches(text, @"\bMRN[:#\s-]*(\d{6,10})\b", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1))) {
+                        if (seen.Add(match.Groups[1].Value)) { mrn.Add(match.Groups[1].Value); }
+                    }
+                }
+                return new JObject { ["paths"] = paths, ["arguments"] = arguments, ["texts"] = new JArray(texts), ["mrn"] = mrn }.ToString(Newtonsoft.Json.Formatting.None);
+            }" />
+            <!-- 2. Documents for Language: the texts joined by line breaks, cut at a line break or space before
+                 5000 characters. More than 5 documents (about 25000 characters) is refused, never truncated.
+                 For the de-identification service: the joined text as one document of at most 48000 characters. -->
+            <set-variable name="pii-documents" value="@{
+                var texts = (JArray)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-segments", "{}"))["texts"];
+                var joined = new System.Text.StringBuilder();
+                foreach (var text in texts) { joined.Append((string)text).Append('\n'); }
+                var all = joined.ToString();
+                if (context.Variables.GetValueOrDefault<string>("pii-detector", "language") == "deid") {
+                    if (all.Length > 48000) { return "too-large"; }
+                    return (all.Trim().Length > 0 ? new JArray(all) : new JArray()).ToString(Newtonsoft.Json.Formatting.None);
+                }
+                if (all.Length > 25000 + texts.Count) { return "too-large"; }
+                var documents = new JArray();
+                int start = 0;
+                while (start < all.Length) {
+                    int end = Math.Min(start + 5000, all.Length);
+                    if (end < all.Length) {
+                        int floor = start + 5000 / 2;
+                        int cut = all.LastIndexOf('\n', end - 1, end - floor);
+                        if (cut < floor) {
+                            cut = -1;
+                            for (int i = end - 1; i >= floor; i--) { if (char.IsWhiteSpace(all[i])) { cut = i; break; } }
+                        }
+                        if (cut >= floor) { end = cut + 1; }
+                        else if (char.IsHighSurrogate(all[end - 1])) { end = end - 1; }
+                    }
+                    var document = all.Substring(start, end - start);
+                    if (document.Trim().Length > 0) { documents.Add(document); }
+                    if (documents.Count > 5) { return "too-large"; }
+                    start = end;
+                }
+                return documents.ToString(Newtonsoft.Json.Formatting.None);
+            }" />
+            <choose>
+                <when condition="@(context.Variables.GetValueOrDefault<string>("pii-documents", "") == "too-large")">
+                    <return-response>
+                        <set-status code="413" reason="Payload Too Large" />
+                        <set-header name="Content-Type" exists-action="override">
+                            <value>application/json</value>
+                        </set-header>
+                        <set-body>{"error": {"code": "pii_check_too_large", "message": "The message text is too long for the personal data check (about 25000 characters, 48000 with the de-identification detector); it was not forwarded."}}</set-body>
+                    </return-response>
+                </when>
+            </choose>
+            <!-- 3. One detector call: Language, or the de-identification service where the platform runs it. A failed or
+                 partial answer leaves pii-entities empty, which refuses the request. -->
+            <set-variable name="pii-entities" value="[]" />
+            <choose>
+                <when condition="@(JArray.Parse(context.Variables.GetValueOrDefault<string>("pii-documents", "[]")).Count > 0 && context.Variables.GetValueOrDefault<string>("pii-detector", "language") != "deid")">
+                    <send-request mode="new" response-variable-name="pii-language-response" timeout="10" ignore-error="true">
+                        <set-url>https://aif-aiplz-dev-eus2-abcde.cognitiveservices.azure.com/language/:analyze-text?api-version=2026-05-01</set-url>
+                        <set-method>POST</set-method>
+                        <set-header name="Content-Type" exists-action="override">
+                            <value>application/json</value>
+                        </set-header>
+                        <set-body>@{
+                            var categories = new JArray();
+                            var seen = new HashSet<string>(StringComparer.Ordinal);
+                            foreach (var name in "Person,PhoneNumber,Email,Address,USSocialSecurityNumber,USMedicareBeneficiaryId,IPAddress".Split(',')) { if (seen.Add(name)) { categories.Add(name); } }
+                            var optIn = new HashSet<string>(StringComparer.Ordinal) { "Age", "Date" };
+                            foreach (var item in context.Variables.GetValueOrDefault<string>("pii-extra-categories", "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) {
+                                var name = item.Trim();
+                                if (optIn.Contains(name) && seen.Add(name)) { categories.Add(name); }
+                            }
+                            var texts = JArray.Parse(context.Variables.GetValueOrDefault<string>("pii-documents", "[]"));
+                            var documents = new JArray();
+                            for (int i = 0; i < texts.Count; i++) {
+                                documents.Add(new JObject { ["id"] = Convert.ToString(i + 1), ["language"] = "en", ["text"] = texts[i] });
+                            }
+                            return new JObject {
+                                ["kind"] = "PiiEntityRecognition",
+                                ["parameters"] = new JObject {
+                                    ["modelVersion"] = "latest",
+                                    ["domain"] = "none",
+                                    ["piiCategories"] = categories,
+                                    ["stringIndexType"] = "Utf16CodeUnit",
+                                    ["loggingOptOut"] = true
+                                },
+                                ["analysisInput"] = new JObject { ["documents"] = documents }
+                            }.ToString(Newtonsoft.Json.Formatting.None);
+                        }</set-body>
+                        <authentication-managed-identity resource="https://cognitiveservices.azure.com" />
+                    </send-request>
+                    <set-variable name="pii-entities" value="@{
+                        var response = context.Variables.GetValueOrDefault<IResponse>("pii-language-response");
+                        if (response == null || response.StatusCode < 200 || response.StatusCode >= 300) { return ""; }
+                        try {
+                            var result = response.Body.As<JObject>();
+                            var sent = JArray.Parse(context.Variables.GetValueOrDefault<string>("pii-documents", "[]"));
+                            var errors = result.SelectToken("results.errors") as JArray;
+                            var documents = result.SelectToken("results.documents") as JArray;
+                            if (documents == null || documents.Count != sent.Count || (errors != null && errors.Count > 0)) { return ""; }
+                            var entities = new JArray();
+                            foreach (var document in documents) {
+                                int index = int.Parse(Convert.ToString(document["id"])) - 1;
+                                var text = (string)sent[index];
+                                var found = document["entities"] as JArray;
+                                if (found == null) { return ""; }
+                                foreach (var entity in found) {
+                                    if (entity.Value<double>("confidenceScore") < 0.8) { continue; }
+                                    int offset = entity.Value<int>("offset");
+                                    int length = entity.Value<int>("length");
+                                    var value = offset >= 0 && length > 0 && offset + length <= text.Length ? text.Substring(offset, length) : Convert.ToString(entity["text"]);
+                                    entities.Add(new JObject { ["category"] = Convert.ToString(entity["category"]), ["value"] = value });
+                                }
+                            }
+                            return entities.ToString(Newtonsoft.Json.Formatting.None);
+                        } catch { return ""; }
+                    }" />
+                </when>
+                <!-- The de-identification service: one Tag call (REST Deidentify Text, api-version 2024-11-15) on the joined
+                     text. It answers each entity's offset and length in UTF-8, UTF-16 and code points; .NET strings are
+                     UTF-16. Its categories map to the same labels; Age, Date, Hospital, Organization and Profession are
+                     masked only when the app opts in. Every entity counts: the service, not a threshold, decides. -->
+                <when condition="@(JArray.Parse(context.Variables.GetValueOrDefault<string>("pii-documents", "[]")).Count > 0)">
+                    <send-request mode="new" response-variable-name="pii-deid-response" timeout="10" ignore-error="true">
+                        <set-url>https://abcdefghijk.api.eastus2.deid.azure.com/deid?api-version=2024-11-15</set-url>
+                        <set-method>POST</set-method>
+                        <set-header name="Content-Type" exists-action="override">
+                            <value>application/json</value>
+                        </set-header>
+                        <set-body>@{
+                            return new JObject {
+                                ["inputText"] = (string)JArray.Parse(context.Variables.GetValueOrDefault<string>("pii-documents", "[]"))[0],
+                                ["operation"] = "Tag"
+                            }.ToString(Newtonsoft.Json.Formatting.None);
+                        }</set-body>
+                        <authentication-managed-identity resource="https://deid.azure.com" />
+                    </send-request>
+                    <set-variable name="pii-entities" value="@{
+                        var response = context.Variables.GetValueOrDefault<IResponse>("pii-deid-response");
+                        if (response == null || response.StatusCode < 200 || response.StatusCode >= 300) { return ""; }
+                        try {
+                            var text = (string)JArray.Parse(context.Variables.GetValueOrDefault<string>("pii-documents", "[]"))[0];
+                            var found = response.Body.As<JObject>().SelectToken("taggerResult.entities") as JArray;
+                            if (found == null) { return ""; }
+                            var optIn = new HashSet<string>(StringComparer.Ordinal) { "Age", "Date", "Hospital", "Organization", "Profession" };
+                            var chosen = new HashSet<string>(StringComparer.Ordinal);
+                            foreach (var item in context.Variables.GetValueOrDefault<string>("pii-extra-categories", "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) {
+                                chosen.Add(item.Trim());
+                            }
+                            var entities = new JArray();
+                            foreach (var entity in found) {
+                                var category = Convert.ToString(entity["category"]);
+                                if (optIn.Contains(category) && !chosen.Contains(category)) { continue; }
+                                int offset = entity.SelectToken("offset.utf16") == null ? -1 : (int)entity.SelectToken("offset.utf16");
+                                int length = entity.SelectToken("length.utf16") == null ? 0 : (int)entity.SelectToken("length.utf16");
+                                var value = offset >= 0 && length > 0 && offset + length <= text.Length ? text.Substring(offset, length) : Convert.ToString(entity["text"]);
+                                entities.Add(new JObject { ["category"] = category, ["value"] = value });
+                            }
+                            return entities.ToString(Newtonsoft.Json.Formatting.None);
+                        } catch { return ""; }
+                    }" />
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(context.Variables.GetValueOrDefault<string>("pii-entities", "") == "")">
+                    <trace source="aiplz-pii" severity="error">
+                        <message>@{
+                            var deid = context.Variables.GetValueOrDefault<string>("pii-detector", "language") == "deid";
+                            var response = context.Variables.GetValueOrDefault<IResponse>(deid ? "pii-deid-response" : "pii-language-response");
+                            var answer = response == null ? "no answer (timeout, no connection or not available here)" : response.StatusCode >= 200 && response.StatusCode < 300 ? "an answer with errors or missing parts" : "status " + Convert.ToString(response.StatusCode);
+                            return "PII check failed, request refused with 503 pii_check_unavailable: " + (deid ? "the de-identification service" : "Language") + " gave " + answer + ".";
+                        }</message>
+                        <metadata name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <metadata name="entrance" value="@(context.Variables.GetValueOrDefault<string>("aiplz-entrance", "private"))" />
+                        <metadata name="detector" value="@(context.Variables.GetValueOrDefault<string>("pii-detector", "language"))" />
+                    </trace>
+                    <return-response>
+                        <set-status code="503" reason="Service Unavailable" />
+                        <set-header name="Content-Type" exists-action="override">
+                            <value>application/json</value>
+                        </set-header>
+                        <set-body>{"error": {"code": "pii_check_unavailable", "message": "The gateway could not check the request for personal data; it was not forwarded."}}</set-body>
+                    </return-response>
+                </when>
+            </choose>
+            <!-- 4. One placeholder per distinct value, numbered per label: record numbers first, then the detector's
+                 entities (Language's at or above the confidence threshold). -->
+            <set-variable name="pii-mapping" value="@{
+                var labels = new Dictionary<string, string> {
+                    { "Account", "ID" },
+                    { "Address", "ADDRESS" },
+                    { "Age", "AGE" },
+                    { "BioID", "ID" },
+                    { "City", "ADDRESS" },
+                    { "CountryOrRegion", "ADDRESS" },
+                    { "Date", "DATE" },
+                    { "DateTime", "DATE" },
+                    { "Device", "ID" },
+                    { "Doctor", "PERSON" },
+                    { "Email", "EMAIL" },
+                    { "Fax", "PHONE" },
+                    { "HealthPlan", "HEALTHPLAN" },
+                    { "Hospital", "ORG" },
+                    { "IDNum", "ID" },
+                    { "IPAddress", "IP" },
+                    { "License", "ID" },
+                    { "LocationOther", "ADDRESS" },
+                    { "MedicalRecord", "MRN" },
+                    { "Organization", "ORG" },
+                    { "Patient", "PERSON" },
+                    { "Person", "PERSON" },
+                    { "Phone", "PHONE" },
+                    { "PhoneNumber", "PHONE" },
+                    { "Profession", "PROFESSION" },
+                    { "SocialSecurity", "SSN" },
+                    { "State", "ADDRESS" },
+                    { "Street", "ADDRESS" },
+                    { "USMedicareBeneficiaryId", "MBI" },
+                    { "USSocialSecurityNumber", "SSN" },
+                    { "Url", "URL" },
+                    { "Username", "ID" },
+                    { "Vehicle", "ID" },
+                    { "Zip", "ADDRESS" },
+                };
+                var candidates = new List<string[]>();
+                foreach (var value in (JArray)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-segments", "{}"))["mrn"]) {
+                    candidates.Add(new[] { "MRN", (string)value });
+                }
+                foreach (var entity in JArray.Parse(context.Variables.GetValueOrDefault<string>("pii-entities", "[]"))) {
+                    var category = Convert.ToString(entity["category"]);
+                    candidates.Add(new[] { labels.ContainsKey(category) ? labels[category] : "PII", Convert.ToString(entity["value"]) });
+                }
+                var mapping = new JObject();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                var counters = new Dictionary<string, int>();
+                foreach (var candidate in candidates) {
+                    var value = (candidate[1] ?? "").Trim();
+                    if (value.Length < 2 || value.Contains("[[") || value.Contains("]]") || !seen.Add(value)) { continue; }
+                    counters[candidate[0]] = counters.ContainsKey(candidate[0]) ? counters[candidate[0]] + 1 : 1;
+                    mapping[candidate[0] + "_" + Convert.ToString(counters[candidate[0]])] = value;
+                }
+                return mapping.ToString(Newtonsoft.Json.Formatting.None);
+            }" />
+            <set-variable name="pii-counts" value="@{
+                var counts = new JObject();
+                foreach (var placeholder in JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-mapping", "{}")).Properties()) {
+                    var label = placeholder.Name.Substring(0, placeholder.Name.LastIndexOf('_'));
+                    counts[label] = counts[label] == null ? 1 : (int)counts[label] + 1;
+                }
+                return counts.ToString(Newtonsoft.Json.Formatting.None);
+            }" />
+            <!-- 5. Counts only, one custom metric per label found (namespace aiplz; five dimensions, the most emit-metric
+                 allows, so calls can be audited by data classification). -->
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["ADDRESS"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["ADDRESS"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="ADDRESS" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["AGE"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["AGE"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="AGE" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["DATE"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["DATE"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="DATE" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["EMAIL"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["EMAIL"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="EMAIL" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["HEALTHPLAN"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["HEALTHPLAN"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="HEALTHPLAN" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["ID"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["ID"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="ID" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["IP"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["IP"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="IP" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["MBI"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["MBI"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="MBI" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["MRN"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["MRN"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="MRN" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["ORG"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["ORG"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="ORG" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["PERSON"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["PERSON"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="PERSON" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["PHONE"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["PHONE"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="PHONE" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["PII"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["PII"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="PII" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["PROFESSION"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["PROFESSION"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="PROFESSION" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["SSN"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["SSN"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="SSN" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <choose>
+                <when condition="@(JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["URL"] != null)">
+                    <emit-metric name="PII Entities" namespace="aiplz" value="@((double)(int)JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))["URL"])">
+                        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                        <dimension name="env" value="{{aiplz-env}}" />
+                        <dimension name="label" value="URL" />
+                        <dimension name="mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                        <dimension name="classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                    </emit-metric>
+                </when>
+            </choose>
+            <!-- 6. The masked request: each value becomes its placeholder inside the message text only (the string values
+                 of tool-call arguments included, which are written back as JSON), longest value first, never inside a
+                 longer word or number. In anonymize mode a system message explains the placeholders when anything was
+                 replaced. -->
+            <set-variable name="pii-masked-body" value="@{
+                var body = context.Request.Body.As<JObject>(preserveContent: true);
+                var segments = JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-segments", "{}"));
+                var mapping = JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-mapping", "{}"));
+                var replacements = mapping.Properties().OrderByDescending(p => ((string)p.Value).Length).ToList();
+                var targets = new List<JValue>();
+                var owners = new List<int>();
+                foreach (var path in (JArray)segments["paths"]) {
+                    var token = body.SelectToken((string)path) as JValue;
+                    if (token != null && token.Type == JTokenType.String) { targets.Add(token); owners.Add(-1); }
+                }
+                var roots = new List<JContainer>();
+                var rootPaths = new List<string>();
+                foreach (var path in (JArray)segments["arguments"]) {
+                    var token = body.SelectToken((string)path);
+                    if (token == null || token.Type != JTokenType.String) { continue; }
+                    JContainer root = null;
+                    try { root = JToken.Parse((string)token) as JContainer; } catch { root = null; }
+                    if (root == null) { continue; }
+                    roots.Add(root);
+                    rootPaths.Add((string)path);
+                    foreach (var leaf in root.Descendants()) {
+                        if (leaf.Type == JTokenType.String) { targets.Add((JValue)leaf); owners.Add(roots.Count - 1); }
+                    }
+                }
+                var changed = new bool[roots.Count];
+                for (int target = 0; target < targets.Count; target++) {
+                    var text = (string)targets[target];
+                    var before = text;
+                    foreach (var replacement in replacements) {
+                        var value = (string)replacement.Value;
+                        var masked = new System.Text.StringBuilder();
+                        int position = 0;
+                        int at = text.IndexOf(value, StringComparison.Ordinal);
+                        while (at >= 0) {
+                            int next = at + value.Length;
+                            bool inWord = (at > 0 && (char.IsLetterOrDigit(text[at - 1]) || text[at - 1] == '_')) || (next < text.Length && (char.IsLetterOrDigit(text[next]) || text[next] == '_'));
+                            if (inWord) {
+                                masked.Append(text, position, at + 1 - position);
+                                position = at + 1;
+                            } else {
+                                masked.Append(text, position, at - position).Append("[[").Append(replacement.Name).Append("]]");
+                                position = next;
+                            }
+                            at = position < text.Length ? text.IndexOf(value, position, StringComparison.Ordinal) : -1;
+                        }
+                        masked.Append(text, position, text.Length - position);
+                        text = masked.ToString();
+                    }
+                    if (text == before) { continue; }
+                    targets[target].Value = text;
+                    if (owners[target] >= 0) { changed[owners[target]] = true; }
+                }
+                for (int root = 0; root < roots.Count; root++) {
+                    if (changed[root]) { body.SelectToken(rootPaths[root]).Replace(new JValue(roots[root].ToString(Newtonsoft.Json.Formatting.None))); }
+                }
+                var messages = body["messages"] as JArray;
+                if (messages != null && mapping.Count > 0 && context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize") == "anonymize") {
+                    messages.Insert(0, new JObject { ["role"] = "system", ["content"] = "Text in [[double brackets]] stands for private data removed by the gateway. Keep every placeholder exactly as written and never guess its value." });
+                }
+                return body.ToString(Newtonsoft.Json.Formatting.None);
+            }" />
+            <!-- 7. What the trace may hold: the masked message text with the tool calls' masked arguments (log-content
+                 true, missing counts as false), at most 30000 characters, or its size only. -->
+            <set-variable name="pii-log-prompt" value="@{
+                var body = JObject.Parse(context.Variables.GetValueOrDefault<string>("pii-masked-body", "{}"));
+                var text = new System.Text.StringBuilder();
+                int characters = 0;
+                if (context.Variables.GetValueOrDefault<string>("pii-operation", "") == "chat") {
+                    foreach (var message in (body["messages"] as JArray) ?? new JArray()) {
+                        if (message.Type != JTokenType.Object) { continue; }
+                        var content = message["content"];
+                        var value = "";
+                        if (content != null && content.Type == JTokenType.String) { value = (string)content; }
+                        else if (content != null && content.Type == JTokenType.Array) {
+                            var parts = new List<string>();
+                            foreach (var part in content) {
+                                if (part.Type == JTokenType.Object && part["text"] != null && part["text"].Type == JTokenType.String) { parts.Add((string)part["text"]); }
+                                else if (part.Type == JTokenType.Object) { parts.Add("[" + Convert.ToString(part["type"]) + "]"); }
+                            }
+                            value = string.Join(" ", parts);
+                        }
+                        characters += value.Length;
+                        text.Append(Convert.ToString(message["role"])).Append(": ").Append(value);
+                        foreach (var call in (message["tool_calls"] as JArray) ?? new JArray()) {
+                            if (call.Type != JTokenType.Object) { continue; }
+                            var arguments = Convert.ToString(call.SelectToken("function.arguments"));
+                            characters += arguments.Length;
+                            text.Append(" [tool call ").Append(Convert.ToString(call.SelectToken("function.name"))).Append(": ").Append(arguments).Append(']');
+                        }
+                        text.Append('\n');
+                    }
+                } else {
+                    var input = body["input"];
+                    var items = new List<JToken>();
+                    if (input != null && input.Type == JTokenType.String) { items.Add(input); }
+                    if (input != null && input.Type == JTokenType.Array) { foreach (var item in input) { items.Add(item); } }
+                    foreach (var item in items) {
+                        if (item.Type != JTokenType.String) { continue; }
+                        characters += ((string)item).Length;
+                        text.Append("input: ").Append((string)item).Append('\n');
+                    }
+                }
+                if (!context.Variables.GetValueOrDefault<bool>("log-content", false)) {
+                    return "metadata only: " + Convert.ToString(characters) + " characters of message text";
+                }
+                var logged = text.ToString();
+                return logged.Length > 30000 ? logged.Substring(0, 30000) + " [truncated by the gateway at 30000 characters]" : logged;
+            }" />
+        </when>
+    </choose>
+    <!-- The prompt trace (central App Insights, read by Security and platform engineers, 30 days): masked text or sizes,
+         never an original value. Apps in off mode get sizes only. -->
+    <choose>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("pii-operation", "") != "")">
+            <trace source="aiplz-content" severity="information">
+                <message>@{
+                    if (context.Variables.ContainsKey("pii-log-prompt")) { return context.Variables.GetValueOrDefault<string>("pii-log-prompt", ""); }
+                    var size = context.Request.Body == null ? 0 : context.Request.Body.As<string>(preserveContent: true).Length;
+                    return "metadata only: personal data detection is off for this app; " + Convert.ToString(size) + " characters in the request body";
+                }</message>
+                <metadata name="direction" value="prompt" />
+                <metadata name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+                <metadata name="entrance" value="@(context.Variables.GetValueOrDefault<string>("aiplz-entrance", "private"))" />
+                <metadata name="model" value="@{
+                    try {
+                        var model = context.Request.Body.As<JObject>(preserveContent: true)["model"];
+                        if (model != null && model.Type == JTokenType.String) { return (string)model; }
+                    } catch { }
+                    return context.Request.MatchedParameters.GetValueOrDefault("deployment-id", "unknown");
+                }" />
+                <metadata name="deployment" value="@(context.Request.MatchedParameters.GetValueOrDefault("deployment-id", "unknown"))" />
+                <metadata name="operation" value="@(context.Operation.Id)" />
+                <metadata name="data_classification" value="@(context.Variables.GetValueOrDefault<string>("data-classification", "unknown"))" />
+                <metadata name="pii_mode" value="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize"))" />
+                <metadata name="detector" value="@(context.Variables.GetValueOrDefault<string>("pii-detector", "language"))" />
+                <metadata name="entity_counts" value="@(context.Variables.GetValueOrDefault<string>("pii-counts", "{}"))" />
+                <metadata name="content" value="@(context.Variables.ContainsKey("pii-log-prompt") && context.Variables.GetValueOrDefault<bool>("log-content", false) ? "masked" : "metadata-only")" />
+            </trace>
+        </when>
+    </choose>
+    <choose>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize") == "block" && context.Variables.GetValueOrDefault<string>("pii-counts", "{}") != "{}")">
+            <return-response>
+                <set-status code="403" reason="Forbidden" />
+                <set-header name="Content-Type" exists-action="override">
+                    <value>application/json</value>
+                </set-header>
+                <set-body>{"error": {"code": "pii_blocked", "message": "The request contains personal data, which this app may not send."}}</set-body>
+            </return-response>
+        </when>
+        <when condition="@(context.Variables.GetValueOrDefault<string>("pii-mode", "anonymize") == "anonymize" && context.Variables.GetValueOrDefault<string>("pii-counts", "{}") != "{}")">
+            <set-body>@(context.Variables.GetValueOrDefault<string>("pii-masked-body", ""))</set-body>
+        </when>
+    </choose>
+</fragment>

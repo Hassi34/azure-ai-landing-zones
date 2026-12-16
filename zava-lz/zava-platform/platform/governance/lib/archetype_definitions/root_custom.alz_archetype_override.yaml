@@ -1,0 +1,11 @@
+# Intermediate root zava: ALZ root + HIPAA HITRUST audit (ADR-0031) + healthcare tags (ADR-0021). Custom definitions live here so every child scope can assign them.
+base_archetype: root
+name: root_custom
+policy_assignments_to_add: [Audit-HITRUST-HIPAA, Enforce-HC-Tags]
+policy_assignments_to_remove: []
+policy_definitions_to_add: [AIC-Require-Tag-Sub-Rg, AIC-Require-TagValue-Sub-Rg, AIC-Inherit-Tag-From-Rg, AIC-Deny-Bing-Grounding, AIC-Deploy-Private-DNS-Foundry, AIC-Deploy-Diag-Apim-Central]
+policy_definitions_to_remove: []
+policy_set_definitions_to_add: [AIC-Enforce-Healthcare-Tags, AIC-Deploy-Private-DNS-AI]
+policy_set_definitions_to_remove: []
+role_definitions_to_add: []
+role_definitions_to_remove: []

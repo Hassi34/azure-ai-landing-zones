@@ -1,0 +1,9 @@
+# gitleaks configuration for pipelines/ci.yml (ai-platform ADR-0184): default rules plus a narrow
+# allowlist for a known false positive. Every entry says why it is safe.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "CAF resource names used as examples, e.g. { apim = \"apim-aigw-prod-eus2-001\" } in gateway/stacks/*/variables.common.tf, are names, not keys"
+regexTarget = "match"
+regexes = ['''apim\s*=\s*"apim-[a-z0-9]+-[a-z0-9]+-[a-z0-9]+-[a-z0-9]{3,4}"''']

@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Management groups, policy and RBAC — Zava</title>
+<style>/* Zava diagrams — shared styles. Azure architecture-centre look: white canvas, Azure blue accents,
+   dashed boundaries for management groups / resource groups, solid for subscriptions, green for networks. */
+:root {
+  --bg: #f6f8fb;
+  --canvas: #ffffff;
+  --ink: #1b1f24;
+  --ink-2: #4a5563;
+  --ink-3: #7a8594;
+  --line: #c9d1db;
+  --azure: #0078d4;
+  --azure-2: #50a7e8;
+  --azure-soft: #e8f3fc;
+  --mg: #6b7a8f;
+  --mg-soft: #f3f5f8;
+  --sub: #b8860b;
+  --sub-soft: #fffaf0;
+  --rg: #8a94a3;
+  --rg-soft: #fafbfc;
+  --vnet: #2f8f4e;
+  --vnet-soft: #eef8f1;
+  --snet: #57a773;
+  --snet-soft: #f7fcf8;
+  --zone: #8a5cd1;
+  --zone-soft: #f6f1fd;
+  --red: #d13438;
+  --amber: #c27a00;
+  --green: #107c10;
+  --purple: #8661c5;
+  --teal: #038387;
+  --flow-data: #0078d4;
+  --flow-dns: #8661c5;
+  --flow-log: #c27a00;
+  --flow-mgmt: #6b7a8f;
+  --flow-egress: #d13438;
+  --flow-peer: #2f8f4e;
+  --flow-id: #038387;
+  --panel: #ffffff;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .10);
+  --mono: "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1419; --canvas: #161c23; --ink: #e6edf3; --ink-2: #b3bdc8; --ink-3: #8b96a3; --line: #334050;
+    --azure-soft: #10273b; --mg-soft: #1b222b; --sub-soft: #2a2414; --rg-soft: #1a2029; --vnet-soft: #12261a;
+    --snet-soft: #152a1d; --zone-soft: #221a33; --panel: #161c23; --shadow: none;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1419; --canvas: #161c23; --ink: #e6edf3; --ink-2: #b3bdc8; --ink-3: #8b96a3; --line: #334050;
+  --azure-soft: #10273b; --mg-soft: #1b222b; --sub-soft: #2a2414; --rg-soft: #1a2029; --vnet-soft: #12261a;
+  --snet-soft: #152a1d; --zone-soft: #221a33; --panel: #161c23; --shadow: none;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 14px; }
+a { color: var(--azure); }
+
+header.top {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 14px 20px; background: var(--canvas); border-bottom: 1px solid var(--line);
+}
+header.top .crumb { font-size: 12px; color: var(--ink-3); }
+header.top .crumb a { color: var(--ink-3); text-decoration: none; }
+header.top h1 { font-size: 18px; margin: 2px 0 0; font-weight: 600; }
+header.top p.sub { margin: 2px 0 0; color: var(--ink-2); font-size: 13px; max-width: 900px; }
+header.top .spacer { flex: 1; }
+.toolbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.toolbar button, .toolbar label {
+  font: inherit; font-size: 12px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink);
+  padding: 5px 10px; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+}
+.toolbar button:hover { border-color: var(--azure); }
+.toolbar button.on { background: var(--azure); border-color: var(--azure); color: #fff; }
+.toolbar input[type=range] { width: 80px; }
+
+main.layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 0; min-height: calc(100vh - 70px); }
+@media (max-width: 1000px) { main.layout { grid-template-columns: 1fr; } }
+
+.stage { overflow: auto; padding: 16px; }
+.stage svg.dg { display: block; width: 100%; height: auto; background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); }
+.stage.actual svg.dg { width: auto; max-width: none; }
+
+aside.panel { border-left: 1px solid var(--line); background: var(--panel); padding: 14px 16px; overflow: auto; max-height: calc(100vh - 70px); position: sticky; top: 0; }
+@media (max-width: 1000px) { aside.panel { border-left: 0; border-top: 1px solid var(--line); max-height: none; position: static; } }
+aside.panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 14px 0 8px; font-weight: 600; }
+aside.panel h2:first-child { margin-top: 0; }
+.details { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; background: var(--canvas); min-height: 80px; }
+.details .d-title { font-weight: 600; font-size: 14px; margin-bottom: 2px; }
+.details .d-kind { font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
+.details table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.details td { padding: 3px 0; vertical-align: top; border-top: 1px solid var(--line); }
+.details td:first-child { color: var(--ink-3); width: 38%; padding-right: 8px; }
+.details td:last-child { font-family: var(--mono); font-size: 11.5px; word-break: break-word; }
+.details .hint { color: var(--ink-3); font-size: 12px; }
+
+ol.steps { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+ol.steps li { counter-increment: s; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px 8px 36px; margin-bottom: 6px; cursor: pointer; position: relative; font-size: 12.5px; line-height: 1.4; background: var(--canvas); }
+ol.steps li::before { content: counter(s); position: absolute; left: 10px; top: 8px; width: 18px; height: 18px; border-radius: 50%; background: var(--mg-soft); color: var(--ink-2); font-size: 11px; display: grid; place-items: center; font-weight: 600; }
+ol.steps li b { display: block; font-size: 13px; margin-bottom: 2px; }
+ol.steps li.active { border-color: var(--azure); background: var(--azure-soft); }
+ol.steps li.active::before { background: var(--azure); color: #fff; }
+
+.legend { display: grid; grid-template-columns: 1fr; gap: 4px; font-size: 12px; }
+.legend .row { display: flex; align-items: center; gap: 8px; }
+.legend svg { flex: none; }
+.notes { font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
+.notes ul { padding-left: 18px; margin: 4px 0; }
+.notes code, .mono { font-family: var(--mono); font-size: 11.5px; }
+footer.src { font-size: 11.5px; color: var(--ink-3); padding: 8px 20px 18px; }
+
+/* ---------- SVG vocabulary ---------- */
+svg.dg text { font-family: var(--sans); fill: var(--ink); }
+svg.dg .t-title { font-size: 13px; font-weight: 600; }
+svg.dg .t-sub { font-size: 11px; fill: var(--ink-2); }
+svg.dg .t-val { font-family: var(--mono); font-size: 10.5px; fill: var(--ink-2); }
+svg.dg .t-small { font-size: 10px; fill: var(--ink-3); }
+svg.dg .t-label { font-size: 11px; fill: var(--ink); }
+svg.dg .t-flow { font-size: 10px; fill: var(--ink-2); paint-order: stroke; stroke: var(--canvas); stroke-width: 3px; }
+svg.dg .t-big { font-size: 15px; font-weight: 600; }
+svg.dg .t-huge { font-size: 20px; font-weight: 700; }
+svg.dg .t-cap { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; fill: var(--ink-3); }
+
+svg.dg .c-mg { fill: var(--mg-soft); stroke: var(--mg); stroke-width: 1.2; stroke-dasharray: 6 4; }
+svg.dg .c-sub { fill: var(--sub-soft); stroke: var(--sub); stroke-width: 1.4; }
+svg.dg .c-rg { fill: var(--rg-soft); stroke: var(--rg); stroke-width: 1; stroke-dasharray: 4 3; }
+svg.dg .c-vnet { fill: var(--vnet-soft); stroke: var(--vnet); stroke-width: 1.6; }
+svg.dg .c-snet { fill: var(--snet-soft); stroke: var(--snet); stroke-width: 1; stroke-dasharray: 3 2; }
+svg.dg .c-snet.off { fill: transparent; stroke: var(--ink-3); opacity: .7; }
+svg.dg .c-zone { fill: var(--zone-soft); stroke: var(--zone); stroke-width: 1.2; stroke-dasharray: 6 3; }
+svg.dg .c-region { fill: transparent; stroke: var(--azure); stroke-width: 1.4; stroke-dasharray: 10 5; }
+svg.dg .c-tenant { fill: transparent; stroke: var(--azure); stroke-width: 2; }
+svg.dg .c-plain { fill: var(--canvas); stroke: var(--line); stroke-width: 1; }
+svg.dg .c-note { fill: var(--azure-soft); stroke: var(--azure-2); stroke-width: 1; }
+svg.dg .c-warn { fill: #fff4e5; stroke: var(--amber); stroke-width: 1; }
+svg.dg .c-off { opacity: .55; }
+svg.dg .c-planned { stroke-dasharray: 2 3 !important; }
+:root[data-theme="dark"] svg.dg .c-warn { fill: #2b2112; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) svg.dg .c-warn { fill: #2b2112; } }
+
+svg.dg .node { cursor: pointer; }
+svg.dg .node .tile { fill: var(--canvas); stroke: var(--line); stroke-width: 1; }
+/* stroke goes on the box only: on the group it would be inherited by the text and outline every letter */
+svg.dg .node:hover .tile, svg.dg .hit:hover > rect { stroke: var(--azure); stroke-width: 1.6; }
+svg.dg [data-title] { cursor: pointer; }
+svg.dg .node.off .tile { stroke-dasharray: 3 3; }
+svg.dg .node.off use { opacity: .45; }
+
+svg.dg path.wire { fill: none; stroke: var(--ink-3); stroke-width: 1.2; }
+svg.dg path.flow { fill: none; stroke-width: 1.8; opacity: .85; }
+svg.dg path.flow.data { stroke: var(--flow-data); }
+svg.dg path.flow.dns { stroke: var(--flow-dns); stroke-dasharray: 5 4; }
+svg.dg path.flow.log { stroke: var(--flow-log); stroke-dasharray: 2 3; }
+svg.dg path.flow.mgmt { stroke: var(--flow-mgmt); stroke-dasharray: 6 3; }
+svg.dg path.flow.egress { stroke: var(--flow-egress); }
+svg.dg path.flow.peer { stroke: var(--flow-peer); stroke-width: 3; opacity: .55; }
+svg.dg path.flow.id { stroke: var(--flow-id); stroke-dasharray: 4 3; }
+svg.dg path.flow.dim { opacity: .1; } /* lines outside the current walk-through step fade too (path.flow alone outranks .dim) */
+svg.dg circle.pkt { stroke: var(--canvas); stroke-width: 1.5; }
+svg.dg circle.pkt.data { fill: var(--flow-data); }
+svg.dg circle.pkt.dns { fill: var(--flow-dns); }
+svg.dg circle.pkt.log { fill: var(--flow-log); }
+svg.dg circle.pkt.mgmt { fill: var(--flow-mgmt); }
+svg.dg circle.pkt.egress { fill: var(--flow-egress); }
+svg.dg circle.pkt.peer { fill: var(--flow-peer); }
+svg.dg circle.pkt.id { fill: var(--flow-id); }
+
+svg.dg .dim { opacity: .18; transition: opacity .25s; }
+svg.dg .focus { opacity: 1; }
+svg.dg g.focus > rect { stroke: var(--azure) !important; stroke-width: 2 !important; }
+svg.dg .pin { fill: var(--azure); }
+svg.dg .pin-t { fill: #fff; font-size: 10px; font-weight: 700; }
+svg.dg .badge { fill: var(--azure); }
+svg.dg .badge-t { fill: #fff; font-size: 9.5px; font-weight: 600; }
+svg.dg .badge.amber { fill: var(--amber); }
+svg.dg .badge.red { fill: var(--red); }
+svg.dg .badge.green { fill: var(--green); }
+svg.dg .badge.grey { fill: var(--ink-3); }
+body.novals svg.dg .t-val { display: none; }
+
+.tip {
+  position: fixed; pointer-events: none; z-index: 10; max-width: 340px; background: #1b1f24; color: #fff;
+  padding: 7px 9px; border-radius: 5px; font-size: 12px; line-height: 1.35; box-shadow: 0 4px 12px rgba(0,0,0,.2); display: none;
+}
+.tip .k { color: #9fb3c8; }
+.tip .m { font-family: var(--mono); font-size: 11px; }
+
+/* index page */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; padding: 18px 20px; }
+.card { background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; text-decoration: none; color: var(--ink); box-shadow: var(--shadow); display: block; }
+.card:hover { border-color: var(--azure); }
+.card.feature { border-left: 4px solid var(--azure); }
+.contents { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; padding: 18px 20px 0; }
+.contents > div { background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; box-shadow: var(--shadow); }
+.contents h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 0 0 8px; font-weight: 600; }
+.contents h2 a { color: var(--azure); text-decoration: none; }
+.contents ol { list-style: none; margin: 0; padding: 0; }
+.contents li { font-size: 13.5px; line-height: 1.35; padding: 3px 0; }
+.contents li a { color: var(--ink); text-decoration: none; }
+.contents li a:hover { color: var(--azure); text-decoration: underline; }
+h2.sect { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 0; padding: 22px 20px 0; font-weight: 600; }
+.guide nav.toc a.cur { background: var(--azure-soft); color: var(--ink); font-weight: 600; }
+.guide nav.toc b.sp { margin-top: 16px; }
+.guide pre { font-family: var(--mono); font-size: 12px; line-height: 1.45; background: var(--mg-soft); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow-x: auto; }
+.guide pre code { background: none; padding: 0; font-size: inherit; }
+.guide blockquote { border-left: 3px solid var(--azure); margin: 8px 0; padding: 4px 12px; color: var(--ink-2); }
+.guide.doc h2 { margin-top: 26px; }
+.guide.doc article a { color: var(--azure); }
+.card .n { font-size: 11px; color: var(--azure); font-weight: 700; letter-spacing: .05em; }
+.card h3 { margin: 4px 0 6px; font-size: 15px; }
+.card p { margin: 0; font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
+.card .tags { margin-top: 8px; display: flex; gap: 5px; flex-wrap: wrap; }
+.card .tags span { font-size: 10.5px; border: 1px solid var(--line); border-radius: 10px; padding: 1px 7px; color: var(--ink-3); }
+.intro { padding: 16px 20px 0; max-width: 980px; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+
+/* ---------- guide pages (several figures, long-form text) ---------- */
+.guide { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 0; }
+@media (max-width: 1000px) { .guide { grid-template-columns: minmax(0, 1fr); } .guide nav.toc { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
+  .guide article { padding: 8px 16px 32px; } .guide table.t { display: block; overflow-x: auto; min-width: 0; } .calc input[type=text] { width: 100%; } }
+.guide nav.toc a, .guide p, .guide li { overflow-wrap: anywhere; }
+.guide nav.toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; padding: 16px 14px; border-right: 1px solid var(--line); background: var(--panel); font-size: 13px; }
+.guide nav.toc b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin-bottom: 8px; }
+.guide nav.toc a { display: block; padding: 4px 6px; border-radius: 4px; color: var(--ink-2); text-decoration: none; line-height: 1.35; }
+.guide nav.toc a:hover { background: var(--azure-soft); color: var(--ink); }
+.guide article { padding: 8px 28px 40px; max-width: 1180px; }
+.guide section { padding: 18px 0 8px; border-bottom: 1px solid var(--line); }
+.guide section:last-child { border-bottom: 0; }
+.guide h2 { font-size: 20px; margin: 10px 0 8px; font-weight: 600; }
+.guide h2 .n { color: var(--azure); margin-right: 8px; }
+.guide h3 { font-size: 15px; margin: 18px 0 6px; font-weight: 600; }
+.guide p, .guide li { font-size: 14px; line-height: 1.6; color: var(--ink-2); max-width: 900px; }
+.guide p.lead { font-size: 15px; color: var(--ink); }
+.guide code { font-family: var(--mono); font-size: 12.5px; background: var(--mg-soft); padding: 1px 5px; border-radius: 3px; color: var(--ink); }
+.guide table.t { border-collapse: collapse; font-size: 13px; margin: 10px 0 14px; min-width: 60%; }
+.guide table.t th, .guide table.t td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+.guide table.t th { background: var(--mg-soft); font-weight: 600; color: var(--ink); }
+.guide table.t td { color: var(--ink-2); }
+.guide table.t td.m, .guide table.t td code { font-family: var(--mono); font-size: 12px; }
+.guide figure { margin: 12px 0 6px; }
+.guide figure svg.dg { width: 100%; height: auto; }
+.guide figcaption { font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+.callout { border: 1px solid var(--azure-2); background: var(--azure-soft); border-radius: 6px; padding: 10px 14px; margin: 12px 0; font-size: 13.5px; color: var(--ink); max-width: 900px; }
+.callout.warn { border-color: var(--amber); background: #fff4e5; }
+:root[data-theme="dark"] .callout.warn { background: #2b2112; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .callout.warn { background: #2b2112; } }
+.calc { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; background: var(--canvas); max-width: 980px; box-shadow: var(--shadow); }
+.calc .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.calc input[type=text] { font-family: var(--mono); font-size: 14px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 5px; width: 230px; background: var(--canvas); color: var(--ink); }
+.calc button { font: inherit; font-size: 12.5px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); padding: 6px 10px; border-radius: 5px; cursor: pointer; }
+.calc button:hover { border-color: var(--azure); }
+.calc .err { color: var(--red); font-size: 12.5px; }
+.calc .out { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin: 8px 0; }
+.calc .kv { border: 1px solid var(--line); border-radius: 5px; padding: 6px 9px; }
+.calc .kv .k { font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+.calc .kv .v { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+.calc .where { font-size: 13px; color: var(--ink-2); }
+.calc .where ol { margin: 4px 0; padding-left: 20px; }
+.calc .bits { font-family: var(--mono); font-size: 13px; letter-spacing: .5px; word-break: break-all; }
+.calc .bits .net { color: var(--azure); font-weight: 600; }
+.calc .bits .host { color: var(--amber); }
+
+/* ---------- navigation: sticky bar on every page, end-of-page pager ---------- */
+:root { --barh: 40px; }
+[id] { scroll-margin-top: calc(var(--barh) + 10px); }
+nav.bar { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 5px 20px;
+  background: var(--canvas); border-bottom: 1px solid var(--line); box-shadow: var(--shadow); font-size: 13px; }
+nav.bar a { color: var(--ink-2); text-decoration: none; border-radius: 4px; padding: 4px 8px; white-space: nowrap; }
+nav.bar a:hover, nav.bar a:focus-visible { background: var(--azure-soft); color: var(--ink); }
+nav.bar a.home { color: var(--azure); font-weight: 600; border: 1px solid var(--line); flex: none; }
+nav.bar a.home[aria-current] { background: var(--azure-soft); }
+nav.bar a.pn, nav.bar a.up { border: 1px solid var(--line); flex: none; }
+nav.bar .grow { flex: 1; }
+nav.bar .jumps { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; } /* swipeable on phones */
+nav.bar .jumps::-webkit-scrollbar { display: none; }
+nav.bar ol.trail { display: flex; align-items: center; list-style: none; margin: 0; padding: 0; min-width: 0; }
+nav.bar ol.trail li { display: flex; align-items: center; min-width: 0; }
+nav.bar ol.trail li::before { content: "›"; color: var(--ink-3); padding: 0 3px; }
+nav.bar ol.trail li a { display: block; overflow: hidden; text-overflow: ellipsis; }
+nav.bar ol.trail a[aria-current] { color: var(--ink); font-weight: 600; }
+nav.bar #bar-sect { flex: 0 1 auto; }
+nav.bar a.pn span { display: inline-block; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+@media (max-width: 1180px) { nav.bar a.pn span { display: none; } }
+nav.bar #bar-sect a { color: var(--azure); }
+@media (max-width: 760px) {
+  nav.bar { padding: 5px 10px; gap: 4px; }
+  nav.bar ol.trail li.cat, nav.bar.in-sect ol.trail li.page { display: none; }
+  nav.bar a { padding: 4px 6px; }
+}
+nav.pager { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin: 26px 0 6px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13.5px; }
+nav.pager a { text-decoration: none; border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; color: var(--ink); background: var(--canvas); }
+nav.pager a:hover { border-color: var(--azure); }
+nav.pager a.home { color: var(--azure); font-weight: 600; }
+.guide nav.toc { top: var(--barh); max-height: calc(100vh - var(--barh)); }
+aside.panel { top: var(--barh); max-height: calc(100vh - var(--barh) - 60px); } /* 60px: room for the footer, so the panel never slides under the bar */
+/* phones and narrow windows: the contents list sits above the text instead of pinned beside it */
+@media (max-width: 1000px) { .guide nav.toc { position: static; max-height: none; border-right: 0; } aside.panel { position: static; max-height: none; } }
+
+/* walk-through callouts: numbered hop notes, shown only while their step is on */
+svg.dg .spin { transition: opacity .25s; }
+svg.dg .spin:not(.focus) { opacity: 0; pointer-events: none; }
+svg.dg .callout-box { fill: var(--canvas); stroke: var(--azure); stroke-width: 1.2; }
+svg.dg .callout-box.dns { stroke: #8661c5; }
+svg.dg g.spin.focus > rect.callout-box { stroke-width: 1.2 !important; stroke: var(--azure) !important; }
+svg.dg g.spin.focus > rect.callout-box.dns { stroke: #8661c5 !important; }
+svg.dg .pin.dns { fill: #8661c5; }
+
+/* a path that is designed but blocked today: red short dashes, no packets (drawn static) */
+svg.dg path.flow.blocked { stroke: var(--red); stroke-dasharray: 4 4; }
+svg.dg .callout-box.warn { stroke: var(--red); }
+svg.dg g.spin.focus > rect.callout-box.warn { stroke: var(--red) !important; }
+svg.dg .pin.warn { fill: var(--red); }
+
+/* ---------- setup guide: chips, commands with copy buttons, tick boxes, progress ---------- */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
+.chip { font-size: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 3px 10px; background: var(--canvas); color: var(--ink-2); }
+.chip b { font-weight: 600; color: var(--ink-3); text-transform: uppercase; font-size: 10.5px; letter-spacing: .04em; margin-right: 4px; }
+.chip.cost { border-color: var(--amber); }
+.cmd { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0 12px; overflow: hidden; max-width: 980px; background: var(--mg-soft); }
+.cmd-h { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 4px 10px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; }
+.cmd .copy { font: inherit; font-size: 11.5px; text-transform: none; letter-spacing: 0; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+.cmd .copy:hover { border-color: var(--azure); }
+.guide .cmd pre { margin: 0; border: 0; border-radius: 0; background: transparent; white-space: pre; overflow-x: auto; }
+ol.todos { list-style: none; padding: 0; margin: 10px 0; max-width: 980px; counter-reset: todo; }
+li.todo { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 0 0 10px; background: var(--canvas); counter-increment: todo; }
+li.todo > label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-size: 14.5px; color: var(--ink); }
+li.todo > label input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--azure); flex: none; }
+li.todo > label span::before { content: counter(todo) ". "; color: var(--ink-3); font-weight: 600; }
+li.todo .todo-d { margin: 6px 0 0 27px; }
+li.todo .todo-d p { margin: 6px 0; }
+li.todo.is-done { border-color: var(--azure); background: var(--azure-soft); }
+li.todo.is-done > label span { text-decoration: line-through; text-decoration-color: var(--ink-3); }
+.done-when { border-left: 3px solid #2f8f4e; padding: 6px 12px; margin: 10px 0; max-width: 900px; font-size: 13.5px; }
+.done-when b { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #2f8f4e; }
+.done-when ul { margin: 4px 0 0; padding-left: 18px; }
+.setup-progress { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0; max-width: 980px; }
+.setup-progress .bar-out { flex: 1; min-width: 160px; height: 10px; border-radius: 5px; background: var(--mg-soft); border: 1px solid var(--line); overflow: hidden; }
+.setup-progress .bar-in { height: 100%; width: 0; background: var(--azure); transition: width .3s; }
+.setup-progress span { font-size: 13px; color: var(--ink-2); }
+.setup-progress button { font: inherit; font-size: 12px; border: 1px solid var(--line); background: var(--canvas); color: var(--ink); border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+.guide nav.toc a .tally { float: right; font-size: 11px; color: var(--ink-3); margin-left: 6px; }
+.guide nav.toc a.all-done .tally { color: #2f8f4e; font-weight: 600; }
+.guide nav.toc a.all-done .tally::before { content: "✓ "; }
+@media (max-width: 760px) { li.todo .todo-d { margin-left: 0; } }
+.env-note { font-size: 13px; color: var(--ink-2); margin: 10px 0 -2px; max-width: 980px; }
+.env-note b { color: var(--amber); }
+</style>
+<script>/* Zava diagrams — icons, animated flows, tooltips, details panel, scenario stepper.
+   Works from file:// (no fetches). Icons are simplified stand-ins drawn in the spirit of the Azure
+   architecture icon set, not the official artwork. */
+(function () {
+  "use strict";
+
+  // ---------------------------------------------------------------- icon sprite (48 x 48 viewBox)
+  const I = {
+    mg: '<rect x="18" y="4" width="12" height="10" rx="2" fill="#0078d4"/><rect x="4" y="32" width="12" height="10" rx="2" fill="#50a7e8"/><rect x="18" y="32" width="12" height="10" rx="2" fill="#50a7e8"/><rect x="32" y="32" width="12" height="10" rx="2" fill="#50a7e8"/><path d="M24 14v9M10 32v-6h28v6M24 23v9" stroke="#6b7a8f" stroke-width="2" fill="none"/>',
+    sub: '<circle cx="17" cy="20" r="10" fill="#fcd116"/><circle cx="17" cy="20" r="4" fill="#fff"/><path d="M25 25l15 15M33 33l4-4M37 37l4-4" stroke="#b8860b" stroke-width="4" stroke-linecap="round"/>',
+    rg: '<rect x="6" y="8" width="36" height="32" rx="3" fill="none" stroke="#0078d4" stroke-width="3" stroke-dasharray="5 3"/><rect x="14" y="16" width="20" height="16" rx="2" fill="#50a7e8"/>',
+    vnet: '<path d="M8 24l7-8M8 24l7 8M40 24l-7-8M40 24l-7 8" stroke="#2f8f4e" stroke-width="4" stroke-linecap="round" fill="none"/><circle cx="18" cy="24" r="3" fill="#2f8f4e"/><circle cx="24" cy="24" r="3" fill="#2f8f4e"/><circle cx="30" cy="24" r="3" fill="#2f8f4e"/>',
+    snet: '<rect x="6" y="10" width="36" height="28" rx="2" fill="#eef8f1" stroke="#57a773" stroke-width="2"/><path d="M6 24h36M18 10v28M30 10v28" stroke="#57a773" stroke-width="1.5"/>',
+    firewall: '<rect x="4" y="12" width="40" height="28" rx="2" fill="#d13438"/><path d="M4 21h40M4 30h40M14 12v9M28 12v9M20 21v9M36 21v9M14 30v10M30 30v10" stroke="#ffb3b5" stroke-width="1.6"/><path d="M28 4c4 4 7 6 3 10-1-2-3-3-4-2 1-3 0-5 1-8z" fill="#ff8c00"/>',
+    fwpolicy: '<rect x="8" y="5" width="28" height="36" rx="2" fill="#fff" stroke="#d13438" stroke-width="2.5"/><path d="M14 14h16M14 20h16M14 26h10" stroke="#d13438" stroke-width="2"/><path d="M30 30l5 5 8-10" stroke="#107c10" stroke-width="3" fill="none"/>',
+    dns: '<circle cx="24" cy="24" r="17" fill="#0078d4"/><path d="M7 24h34M24 7c-6 6-6 28 0 34M24 7c6 6 6 28 0 34" stroke="#bfe0f7" stroke-width="1.6" fill="none"/><rect x="11" y="30" width="26" height="12" rx="2" fill="#fff"/><text x="24" y="39.5" font-size="9" font-weight="700" text-anchor="middle" fill="#0078d4" font-family="Segoe UI,Arial">DNS</text>',
+    dnszone: '<rect x="6" y="6" width="36" height="36" rx="4" fill="#e8f3fc" stroke="#0078d4" stroke-width="2"/><circle cx="24" cy="21" r="9" fill="none" stroke="#0078d4" stroke-width="2"/><path d="M15 21h18M24 12c-3 3-3 15 0 18M24 12c3 3 3 15 0 18" stroke="#0078d4" stroke-width="1.4" fill="none"/><path d="M14 36h20" stroke="#0078d4" stroke-width="2.5"/>',
+    bastion: '<path d="M24 4l16 6v12c0 10-7 18-16 22C15 40 8 32 8 22V10z" fill="#0078d4"/><path d="M17 23l5 5 10-11" stroke="#fff" stroke-width="3.5" fill="none"/>',
+    vm: '<rect x="4" y="8" width="40" height="26" rx="2" fill="#0078d4"/><rect x="8" y="12" width="32" height="18" fill="#50e6ff"/><path d="M18 42h12M24 34v8" stroke="#6b7a8f" stroke-width="3"/>',
+    nsg: '<path d="M24 4l17 6v12c0 11-7 19-17 22C14 41 7 33 7 22V10z" fill="#2f8f4e"/><path d="M15 22h18M15 28h18M15 16h18" stroke="#c8ebd2" stroke-width="2.4"/>',
+    route: '<rect x="4" y="8" width="40" height="32" rx="3" fill="#e8f3fc" stroke="#0078d4" stroke-width="2"/><path d="M10 30h16l8-12M28 18h6v6" stroke="#0078d4" stroke-width="3" fill="none"/>',
+    pep: '<circle cx="24" cy="24" r="18" fill="#e8f3fc" stroke="#0078d4" stroke-width="2"/><path d="M14 24h20" stroke="#0078d4" stroke-width="3"/><circle cx="14" cy="24" r="4" fill="#0078d4"/><circle cx="34" cy="24" r="4" fill="#2f8f4e"/>',
+    avnm: '<circle cx="24" cy="10" r="6" fill="#0078d4"/><circle cx="10" cy="36" r="6" fill="#2f8f4e"/><circle cx="38" cy="36" r="6" fill="#2f8f4e"/><path d="M24 16l-11 15M24 16l11 15M16 36h16" stroke="#6b7a8f" stroke-width="2.5"/><circle cx="24" cy="29" r="5" fill="#fff" stroke="#6b7a8f" stroke-width="2"/>',
+    ipam: '<rect x="5" y="7" width="38" height="34" rx="3" fill="#eef8f1" stroke="#2f8f4e" stroke-width="2"/><path d="M11 16h26M11 24h18M11 32h22" stroke="#2f8f4e" stroke-width="3"/>',
+    ampls: '<rect x="5" y="10" width="38" height="28" rx="3" fill="#e8f3fc" stroke="#0078d4" stroke-width="2"/><path d="M10 31l7-8 6 5 8-11 7 6" stroke="#0078d4" stroke-width="2.5" fill="none"/><rect x="30" y="2" width="14" height="12" rx="2" fill="#6b7a8f"/><path d="M33 6v-2a4 4 0 018 0v2" stroke="#6b7a8f" stroke-width="2" fill="none"/>',
+    loganalytics: '<rect x="5" y="5" width="38" height="38" rx="4" fill="#0078d4"/><rect x="12" y="26" width="5" height="10" fill="#fff"/><rect x="21" y="18" width="5" height="18" fill="#fff"/><rect x="30" y="12" width="5" height="24" fill="#fff"/>',
+    appinsights: '<circle cx="24" cy="19" r="13" fill="#8661c5"/><rect x="18" y="32" width="12" height="9" rx="2" fill="#6b4ea8"/><path d="M18 19l4 4 8-9" stroke="#fff" stroke-width="3" fill="none"/>',
+    monitor: '<circle cx="24" cy="24" r="18" fill="#0078d4"/><path d="M10 26h7l4-9 6 16 4-7h7" stroke="#fff" stroke-width="3" fill="none"/>',
+    alert: '<path d="M24 5l20 36H4z" fill="#c27a00"/><rect x="22" y="17" width="4" height="13" fill="#fff"/><rect x="22" y="33" width="4" height="4" fill="#fff"/>',
+    policy: '<path d="M10 4h20l10 10v30H10z" fill="#fff" stroke="#0078d4" stroke-width="2.5"/><path d="M30 4v10h10" fill="none" stroke="#0078d4" stroke-width="2.5"/><path d="M16 27l6 6 11-13" stroke="#107c10" stroke-width="3.5" fill="none"/>',
+    defender: '<path d="M24 3l18 7v13c0 11-8 19-18 22C14 42 6 34 6 23V10z" fill="#0078d4"/><path d="M24 9v30c-7-3-12-9-12-17v-9z" fill="#50a7e8"/>',
+    budget: '<circle cx="24" cy="24" r="18" fill="#fcd116"/><text x="24" y="31" font-size="20" font-weight="700" text-anchor="middle" fill="#8a6100" font-family="Segoe UI,Arial">$</text>',
+    entra: '<path d="M24 4L6 30l18 14 18-14z" fill="#0078d4"/><path d="M24 4L13 30h22z" fill="#50a7e8"/><path d="M24 4v40" stroke="#fff" stroke-width="1.2"/>',
+    group: '<circle cx="17" cy="16" r="7" fill="#0078d4"/><circle cx="32" cy="18" r="6" fill="#50a7e8"/><path d="M4 40c0-9 6-15 13-15s13 6 13 15z" fill="#0078d4"/><path d="M24 40c1-8 4-13 8-13 6 0 11 5 11 13z" fill="#50a7e8"/>',
+    user: '<circle cx="24" cy="15" r="9" fill="#0078d4"/><path d="M8 44c0-11 7-18 16-18s16 7 16 18z" fill="#0078d4"/>',
+    app: '<rect x="6" y="6" width="36" height="36" rx="5" fill="#0078d4"/><rect x="12" y="12" width="10" height="10" fill="#fff"/><rect x="26" y="12" width="10" height="10" fill="#bfe0f7"/><rect x="12" y="26" width="10" height="10" fill="#bfe0f7"/><rect x="26" y="26" width="10" height="10" fill="#fff"/>',
+    uami: '<rect x="4" y="9" width="40" height="30" rx="4" fill="#038387"/><circle cx="17" cy="21" r="5" fill="#fff"/><path d="M9 34c0-6 4-9 8-9s8 3 8 9z" fill="#fff"/><path d="M29 18h10M29 24h10M29 30h7" stroke="#bff0f0" stroke-width="2.4"/>',
+    keyvault: '<circle cx="24" cy="24" r="19" fill="#fcd116"/><circle cx="24" cy="24" r="13" fill="none" stroke="#8a6100" stroke-width="2"/><circle cx="24" cy="20" r="4" fill="#8a6100"/><rect x="22" y="22" width="4" height="10" fill="#8a6100"/>',
+    storage: '<rect x="4" y="8" width="40" height="32" rx="3" fill="#0078d4"/><path d="M4 18h40M4 29h40M17 8v32M31 8v32" stroke="#bfe0f7" stroke-width="1.8"/>',
+    cosmos: '<circle cx="24" cy="24" r="12" fill="#0078d4"/><ellipse cx="24" cy="24" rx="21" ry="7" fill="none" stroke="#50a7e8" stroke-width="3" transform="rotate(-25 24 24)"/><circle cx="38" cy="14" r="3" fill="#50e6ff"/>',
+    eventhub: '<rect x="4" y="8" width="40" height="32" rx="3" fill="#0078d4"/><path d="M12 16h24M12 24h24M12 32h24" stroke="#fff" stroke-width="3"/><circle cx="12" cy="16" r="2.5" fill="#50e6ff"/><circle cx="12" cy="24" r="2.5" fill="#50e6ff"/><circle cx="12" cy="32" r="2.5" fill="#50e6ff"/>',
+    logicapp: '<rect x="4" y="4" width="40" height="40" rx="5" fill="#0078d4"/><rect x="10" y="10" width="10" height="8" rx="1.5" fill="#fff"/><rect x="28" y="20" width="10" height="8" rx="1.5" fill="#fff"/><rect x="10" y="30" width="10" height="8" rx="1.5" fill="#fff"/><path d="M20 14h4v20h-4M24 24h4" stroke="#fff" stroke-width="2" fill="none"/>',
+    apim: '<path d="M14 36a10 10 0 01-1-20 13 13 0 0125-3 9 9 0 011 23z" fill="#0078d4"/><path d="M17 27l5-5-5-5M31 17l-5 5 5 5" stroke="#fff" stroke-width="2.8" fill="none"/><path d="M14 42h20" stroke="#50a7e8" stroke-width="3"/>',
+    apic: '<rect x="6" y="5" width="36" height="38" rx="3" fill="#0078d4"/><path d="M13 14h22M13 22h22M13 30h14" stroke="#fff" stroke-width="2.6"/><circle cx="34" cy="34" r="6" fill="#50e6ff"/>',
+    openai: '<path d="M24 4l17 10v20L24 44 7 34V14z" fill="#1b1f24"/><circle cx="24" cy="24" r="9" fill="none" stroke="#fff" stroke-width="3"/><circle cx="24" cy="24" r="3" fill="#fff"/>',
+    foundry: '<path d="M24 3l18 10.5v21L24 45 6 34.5v-21z" fill="#8661c5"/><path d="M24 12l9 5v10l-9 5-9-5V17z" fill="#fff"/><circle cx="24" cy="22" r="3.5" fill="#8661c5"/>',
+    project: '<rect x="6" y="9" width="36" height="30" rx="4" fill="#f6f1fd" stroke="#8661c5" stroke-width="2.5"/><path d="M6 17h36" stroke="#8661c5" stroke-width="2.5"/><circle cx="14" cy="28" r="3" fill="#8661c5"/><path d="M20 28h15" stroke="#8661c5" stroke-width="2.5"/>',
+    agent: '<rect x="9" y="12" width="30" height="24" rx="8" fill="#8661c5"/><circle cx="19" cy="24" r="3.5" fill="#fff"/><circle cx="29" cy="24" r="3.5" fill="#fff"/><path d="M24 5v7M14 40h20" stroke="#8661c5" stroke-width="3"/><circle cx="24" cy="5" r="2.5" fill="#8661c5"/>',
+    language: '<rect x="4" y="8" width="30" height="22" rx="4" fill="#0078d4"/><path d="M12 30l-2 8 9-8" fill="#0078d4"/><rect x="18" y="20" width="26" height="18" rx="4" fill="#50a7e8"/><path d="M11 16h16M11 22h10M24 28h14" stroke="#fff" stroke-width="2.4"/>',
+    safety: '<path d="M24 4l17 6v12c0 11-7 19-17 22C14 41 7 33 7 22V10z" fill="#8661c5"/><path d="M17 23l5 5 10-11" stroke="#fff" stroke-width="3.5" fill="none"/>',
+    search: '<circle cx="20" cy="20" r="13" fill="none" stroke="#0078d4" stroke-width="5"/><path d="M30 30l12 12" stroke="#0078d4" stroke-width="6" stroke-linecap="round"/><circle cx="20" cy="20" r="6" fill="#50e6ff"/>',
+    acr: '<rect x="4" y="14" width="40" height="26" rx="3" fill="#0078d4"/><path d="M4 22h40" stroke="#50e6ff" stroke-width="2"/><rect x="10" y="6" width="12" height="10" rx="1" fill="#50a7e8"/><rect x="26" y="6" width="12" height="10" rx="1" fill="#50a7e8"/>',
+    appconfig: '<rect x="5" y="5" width="38" height="38" rx="5" fill="#0078d4"/><path d="M14 12v24M24 12v24M34 12v24" stroke="#bfe0f7" stroke-width="2"/><rect x="10" y="16" width="8" height="5" rx="1.5" fill="#fff"/><rect x="20" y="27" width="8" height="5" rx="1.5" fill="#fff"/><rect x="30" y="19" width="8" height="5" rx="1.5" fill="#fff"/>',
+    containerapps: '<path d="M24 3l9 5v10l-9 5-9-5V8z" fill="#0078d4"/><path d="M14 22l9 5v10l-9 5-9-5V27z" fill="#50a7e8"/><path d="M34 22l9 5v10l-9 5-9-5V27z" fill="#50a7e8"/>',
+    swa: '<rect x="4" y="8" width="40" height="32" rx="3" fill="#0078d4"/><path d="M4 16h40" stroke="#50e6ff" stroke-width="2"/><path d="M17 23l-5 5 5 5M31 23l5 5-5 5M26 21l-4 15" stroke="#fff" stroke-width="2.6" fill="none"/>',
+    devops: '<path d="M7 34V14l10-6 18 6V32l-18 8z" fill="#0078d4"/><path d="M17 8v32M35 14l-18 6" stroke="#bfe0f7" stroke-width="2"/>',
+    pipeline: '<circle cx="10" cy="24" r="6" fill="#0078d4"/><circle cx="38" cy="24" r="6" fill="#107c10"/><path d="M16 24h16" stroke="#6b7a8f" stroke-width="3"/><path d="M28 18l6 6-6 6" stroke="#6b7a8f" stroke-width="3" fill="none"/><circle cx="24" cy="10" r="4" fill="#50a7e8"/><path d="M24 14v10" stroke="#6b7a8f" stroke-width="2"/>',
+    repo: '<circle cx="14" cy="10" r="5" fill="#d13438"/><circle cx="14" cy="38" r="5" fill="#d13438"/><circle cx="34" cy="18" r="5" fill="#d13438"/><path d="M14 15v18M34 23c0 8-20 6-20 10" stroke="#d13438" stroke-width="3" fill="none"/>',
+    pool: '<rect x="5" y="8" width="38" height="32" rx="3" fill="#0078d4"/><circle cx="16" cy="20" r="4" fill="#fff"/><circle cx="32" cy="20" r="4" fill="#fff"/><circle cx="16" cy="31" r="4" fill="#fff"/><circle cx="32" cy="31" r="4" fill="#50e6ff"/>',
+    state: '<path d="M8 12c0-4 32-4 32 0v24c0 4-32 4-32 0z" fill="#0078d4"/><ellipse cx="24" cy="12" rx="16" ry="4" fill="#50a7e8"/><text x="24" y="33" font-size="11" font-weight="700" text-anchor="middle" fill="#fff" font-family="Segoe UI,Arial">tf</text>',
+    internet: '<circle cx="24" cy="24" r="18" fill="none" stroke="#6b7a8f" stroke-width="2.5"/><path d="M6 24h36M24 6c-7 7-7 29 0 36M24 6c7 7 7 29 0 36" stroke="#6b7a8f" stroke-width="2" fill="none"/>',
+    sharepoint: '<circle cx="20" cy="16" r="11" fill="#036c70"/><circle cx="31" cy="26" r="9" fill="#1a9ba1"/><circle cx="20" cy="34" r="8" fill="#37c6d0"/><rect x="4" y="16" width="18" height="18" rx="2" fill="#03787c"/><text x="13" y="30" font-size="12" font-weight="700" text-anchor="middle" fill="#fff" font-family="Segoe UI,Arial">S</text>',
+    approval: '<circle cx="24" cy="24" r="18" fill="#107c10"/><path d="M15 24l6 6 12-13" stroke="#fff" stroke-width="4" fill="none"/>',
+    lock: '<rect x="10" y="20" width="28" height="22" rx="3" fill="#6b7a8f"/><path d="M16 20v-6a8 8 0 0116 0v6" stroke="#6b7a8f" stroke-width="4" fill="none"/><circle cx="24" cy="31" r="3" fill="#fff"/>',
+    cost: '<rect x="6" y="8" width="36" height="32" rx="4" fill="#107c10"/><text x="24" y="31" font-size="18" font-weight="700" text-anchor="middle" fill="#fff" font-family="Segoe UI,Arial">$</text>',
+    clock: '<circle cx="24" cy="24" r="18" fill="#fff" stroke="#0078d4" stroke-width="3"/><path d="M24 13v12l8 5" stroke="#0078d4" stroke-width="3" fill="none"/>',
+    tag: '<path d="M6 6h18l18 18-18 18L6 24z" fill="#0078d4"/><circle cx="15" cy="15" r="4" fill="#fff"/>',
+    doc: '<path d="M10 4h20l10 10v30H10z" fill="#fff" stroke="#6b7a8f" stroke-width="2.5"/><path d="M16 20h16M16 27h16M16 34h10" stroke="#6b7a8f" stroke-width="2"/>',
+    exemption: '<path d="M10 4h20l10 10v30H10z" fill="#fff" stroke="#c27a00" stroke-width="2.5"/><circle cx="25" cy="28" r="8" fill="none" stroke="#c27a00" stroke-width="2.5"/><path d="M19 34l12-12" stroke="#c27a00" stroke-width="2.5"/>',
+  };
+  function injectSprite() {
+    const ns = "http://www.w3.org/2000/svg";
+    const s = document.createElementNS(ns, "svg");
+    s.setAttribute("width", "0"); s.setAttribute("height", "0"); s.style.position = "absolute";
+    s.innerHTML = Object.entries(I).map(([k, v]) => `<symbol id="i-${k}" viewBox="0 0 48 48">${v}</symbol>`).join("");
+    document.body.prepend(s);
+  }
+  window.AIC_ICONS = Object.keys(I);
+
+  // ---------------------------------------------------------------- packets along flows
+  const state = { playing: true, speed: 1, active: null, last: 0 };
+  let packets = [];
+  function buildPackets(svg) {
+    const layer = svg.querySelector("g.pkts") || svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "g"));
+    layer.setAttribute("class", "pkts");
+    svg.querySelectorAll("path.flow").forEach((p) => {
+      if (p.classList.contains("static")) return;
+      const len = p.getTotalLength();
+      if (!len) return;
+      const kind = ["data", "dns", "log", "mgmt", "egress", "peer", "id"].find((k) => p.classList.contains(k)) || "data";
+      const n = Math.max(1, Math.min(4, Math.round(len / 260)));
+      const speed = parseFloat(p.dataset.speed || "70"); // px per second
+      const two = p.dataset.both === "1";
+      for (let i = 0; i < n; i++) {
+        const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        c.setAttribute("r", kind === "peer" ? "3.5" : "4");
+        c.setAttribute("class", "pkt " + kind);
+        layer.appendChild(c);
+        packets.push({ c, p, len, off: (len / n) * i, speed, rev: two && i % 2 === 1, id: p.id });
+      }
+    });
+  }
+  function tick(ts) {
+    const dt = state.last ? (ts - state.last) / 1000 : 0;
+    state.last = ts;
+    for (const k of packets) {
+      if (state.playing) {
+        k.off = (k.off + dt * k.speed * state.speed) % k.len;
+        const d = k.rev ? k.len - k.off : k.off;
+        const pt = k.p.getPointAtLength(d);
+        k.c.setAttribute("cx", pt.x.toFixed(1));
+        k.c.setAttribute("cy", pt.y.toFixed(1));
+      }
+      // packets of flows outside the current step are hidden even while paused
+      const show = !state.active || state.active.has(k.id);
+      k.c.style.display = show ? "" : "none";
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // ---------------------------------------------------------------- tooltip + details
+  function parseProps(el) {
+    try { return el.dataset.props ? JSON.parse(el.dataset.props) : []; } catch (e) { return []; }
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+  let tipEl = null;
+  function setupInteract(svg) {
+    if (!tipEl) { tipEl = document.createElement("div"); tipEl.className = "tip"; document.body.appendChild(tipEl); }
+    const tip = tipEl;
+    const details = document.getElementById("details");
+    svg.addEventListener("mousemove", (e) => {
+      const el = e.target.closest("[data-title]");
+      if (!el) { tip.style.display = "none"; return; }
+      const props = parseProps(el).slice(0, 4);
+      tip.innerHTML = `<b>${esc(el.dataset.title)}</b>` + props.map(([k, v]) => `<div><span class="k">${esc(k)}:</span> <span class="m">${esc(v)}</span></div>`).join("");
+      tip.style.display = "block";
+      const x = Math.min(e.clientX + 14, window.innerWidth - 350);
+      tip.style.left = x + "px"; tip.style.top = (e.clientY + 14) + "px";
+    });
+    svg.addEventListener("mouseleave", () => (tip.style.display = "none"));
+    svg.addEventListener("click", (e) => {
+      const el = e.target.closest("[data-title]");
+      if (!el || !details) return;
+      const props = parseProps(el);
+      details.innerHTML = `<div class="d-title">${esc(el.dataset.title)}</div><div class="d-kind">${esc(el.dataset.kind || "")}</div>` +
+        (props.length ? `<table>${props.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>` : `<div class="hint">No values recorded.</div>`);
+    });
+  }
+
+  // ---------------------------------------------------------------- scenario stepper
+  function setupScenario(svg) {
+    const data = document.getElementById("scenario");
+    const list = document.getElementById("steps");
+    if (!data || !list) return;
+    const steps = JSON.parse(data.textContent);
+    let cur = -1, timer = null;
+    list.innerHTML = steps.map((s) => `<li><b>${esc(s.title)}</b>${esc(s.text)}</li>`).join("");
+    const items = [...list.children];
+    const all = [...svg.querySelectorAll("[data-id]")];
+    const boxes = all.filter((el) => el.classList.contains("hit"));
+    // Text and badges drawn on top of a box (no id of their own) fade together with that box.
+    const loose = [...svg.children].filter((el) => ["text", "g"].includes(el.tagName.toLowerCase()) && !el.dataset.id && !el.classList.contains("flows") && !el.classList.contains("pkts") && !el.classList.contains("keep"));
+    const owner = new Map();
+    function rectOf(el) {
+      const r = el.querySelector && el.querySelector(":scope > rect");
+      return r ? { x: +r.getAttribute("x"), y: +r.getAttribute("y"), width: +r.getAttribute("width"), height: +r.getAttribute("height") } : null;
+    }
+    function show(i) {
+      cur = i;
+      items.forEach((li, j) => li.classList.toggle("active", j === i));
+      if (i < 0) {
+        all.forEach((el) => el.classList.remove("dim", "focus"));
+        loose.forEach((el) => el.classList.remove("dim"));
+        state.active = null; return;
+      }
+      const s = steps[i];
+      const focus = new Set([...(s.focus || []), ...(s.flows || [])]);
+      // Contents of a highlighted box stay readable (not for management groups, subscriptions and the tenant,
+      // which hold almost everything).
+      const open = all.filter((el) => focus.has(el.dataset.id) && el.classList.contains("hit") && !/^(Management group|Subscription|Entra tenant|Azure region)$/.test(el.dataset.kind || "")).map(rectOf).filter(Boolean);
+      const inside = (el) => {
+        if (el.tagName.toLowerCase() === "path") return false;
+        const r = rectOf(el) || el.getBBox();
+        const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+        return open.some((o) => cx > o.x && cx < o.x + o.width && cy > o.y && cy < o.y + o.height);
+      };
+      all.forEach((el) => {
+        const on = focus.has(el.dataset.id);
+        el.classList.toggle("dim", !on && !el.classList.contains("keep") && !inside(el));
+        el.classList.toggle("focus", on);
+      });
+      loose.forEach((el) => {
+        if (!owner.has(el)) {
+          const b = el.getBBox(), cx = b.x + Math.min(b.width / 2, 8), cy = b.y + b.height / 2;
+          let best = null, area = Infinity;
+          boxes.forEach((c) => {
+            const q = rectOf(c);
+            if (q && cx > q.x && cx < q.x + q.width && cy > q.y && cy < q.y + q.height && q.width * q.height < area) { best = c; area = q.width * q.height; }
+          });
+          owner.set(el, best);
+        }
+        const c = owner.get(el);
+        el.classList.toggle("dim", !c || c.classList.contains("dim"));
+      });
+      state.active = new Set(s.flows || []);
+    }
+    items.forEach((li, i) => li.addEventListener("click", () => { stop(); show(cur === i ? -1 : i); }));
+    function stop() { if (timer) { clearInterval(timer); timer = null; } const b = document.getElementById("btn-tour"); if (b) b.classList.remove("on"); }
+    const btn = document.getElementById("btn-tour");
+    if (btn) btn.addEventListener("click", () => {
+      if (timer) { stop(); show(-1); return; }
+      btn.classList.add("on"); show(0);
+      timer = setInterval(() => { if (cur + 1 >= steps.length) { stop(); show(-1); } else show(cur + 1); }, 4500);
+    });
+    const reset = document.getElementById("btn-all");
+    if (reset) reset.addEventListener("click", () => { stop(); show(-1); });
+  }
+
+  // ---------------------------------------------------------------- toolbar
+  function setupToolbar() {
+    const play = document.getElementById("btn-play");
+    if (play) play.addEventListener("click", () => { state.playing = !state.playing; play.textContent = state.playing ? "❚❚ Pause flows" : "▶ Play flows"; });
+    const speed = document.getElementById("rng-speed");
+    if (speed) speed.addEventListener("input", () => (state.speed = parseFloat(speed.value)));
+    const vals = document.getElementById("btn-vals");
+    if (vals) vals.addEventListener("click", () => { document.body.classList.toggle("novals"); vals.classList.toggle("on", !document.body.classList.contains("novals")); });
+    const fit = document.getElementById("btn-fit");
+    if (fit) fit.addEventListener("click", () => { const st = document.querySelector(".stage"); st.classList.toggle("actual"); fit.textContent = st.classList.contains("actual") ? "Fit to width" : "Actual size"; });
+    const theme = document.getElementById("btn-theme");
+    if (theme) theme.addEventListener("click", () => {
+      const r = document.documentElement;
+      const dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+      r.dataset.theme = dark ? "light" : "dark";
+      try { localStorage.setItem("aic-theme", r.dataset.theme); } catch (e) { /* storage unavailable */ }
+    });
+    try { const t = localStorage.getItem("aic-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) { /* ignore */ }
+  }
+
+  // ---------------------------------------------------------------- navigation bar: top link + current-section crumb
+  function setupNav() {
+    const bar = document.querySelector("nav.bar");
+    if (!bar) return;
+    const setH = () => document.documentElement.style.setProperty("--barh", bar.offsetHeight + "px");
+    setH();
+    addEventListener("resize", setH);
+    document.querySelectorAll('a[href="#top"]').forEach((a) => a.addEventListener("click", (e) => {
+      e.preventDefault();
+      scrollTo({ top: 0, behavior: "smooth" });
+    }));
+    const toc = document.querySelector("nav.toc");
+    const sect = document.getElementById("bar-sect");
+    if (!toc || !sect) return;
+    const items = [...toc.querySelectorAll('a[href^="#"]')]
+      .map((a) => [a, document.getElementById(decodeURIComponent(a.getAttribute("href").slice(1)))])
+      .filter((x) => x[1]);
+    let last = null, pending = false;
+    function spy() {
+      pending = false;
+      const y = bar.offsetHeight + 24;
+      let cur = null;
+      for (const [a, el] of items) { if (el.getBoundingClientRect().top <= y) cur = a; else break; }
+      if (cur === last) return;
+      if (last) last.classList.remove("cur");
+      last = cur;
+      bar.classList.toggle("in-sect", !!cur);
+      sect.hidden = !cur;
+      sect.textContent = "";
+      if (!cur) return;
+      cur.classList.add("cur");
+      const link = document.createElement("a");
+      link.href = cur.getAttribute("href");
+      link.textContent = cur.textContent;
+      link.title = "Current section: " + cur.textContent;
+      sect.appendChild(link);
+      // keep the highlighted entry visible in a scrolling sidebar (never scroll the page itself)
+      if (getComputedStyle(toc).position === "sticky" && toc.scrollHeight > toc.clientHeight) {
+        const t = cur.offsetTop, b = t + cur.offsetHeight;
+        if (t < toc.scrollTop + 30 || b > toc.scrollTop + toc.clientHeight - 30) toc.scrollTop = t - toc.clientHeight / 3;
+      }
+    }
+    addEventListener("scroll", () => { if (!pending) { pending = true; requestAnimationFrame(spy); } }, { passive: true });
+    spy();
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    injectSprite();
+    setupToolbar();
+    setupNav();
+    const svgs = [...document.querySelectorAll("svg.dg")];
+    if (!svgs.length) return;
+    svgs.forEach((svg) => { buildPackets(svg); setupInteract(svg); });
+    setupScenario(svgs[0]);
+    requestAnimationFrame(tick);
+  });
+})();
+</script>
+</head>
+<body class="">
+<nav class="bar" aria-label="Site navigation"><a class="home" href="index.html" title="All diagrams and documents">⌂ Home</a><ol class="trail"><li class="cat"><a href="index.html#c-diagrams">Diagrams</a></li><li class="page"><a href="#top" aria-current=page>02 · Management groups &amp; policy</a></li><li id="bar-sect" hidden></li></ol><span class="grow"></span><a class="pn" href="01-platform-overview.html" title="Previous: Platform overview">←<span> Platform overview</span></a><a class="pn" href="03-hub-spoke-network.html" title="Next: Hub &amp; spoke network"><span>Hub &amp; spoke network </span>→</a><a class="up" href="#top" title="Back to the top of this page">↑ Top</a></nav>
+<header class="top">
+  <div>
+    <div class="crumb">Zava · project context · diagram 02</div>
+    <h1>Management groups, policy and RBAC</h1>
+    <p class="sub">The management group hierarchy with each group's archetype, Zava's policy additions, subscriptions, custom roles, the enforcement rollout and the exemptions.</p>
+  </div>
+  <div class="spacer"></div>
+  <div class="toolbar">
+    <span class="mono" style="font-size:11px;color:var(--ink-3)">DoNotEnforce</span>
+    <button id="btn-tour" type="button">▶ Play walk-through</button><button id="btn-all" type="button">Show all</button>
+    <button id="btn-play" type="button">❚❚ Pause flows</button>
+    <label>Speed <input id="rng-speed" type="range" min="0.25" max="3" step="0.25" value="1"></label>
+    <button id="btn-vals" type="button" class="on">Values</button>
+    <button id="btn-fit" type="button">Actual size</button>
+    <button id="btn-theme" type="button">◐</button>
+  </div>
+</header>
+<main class="layout">
+  <section class="stage"><svg class="dg" viewBox="0 0 1660 1060" width="1660" height="1060" role="img" aria-label="Management groups, policy and RBAC" xmlns="http://www.w3.org/2000/svg"><g data-id="trg" data-title="Tenant Root Group" data-kind="Group" data-props='[[&quot;Custom roles&quot;, &quot;Zava Platform Management Group Contributor, Platform Subscription Owner, Platform Reader (bootstrap); Landing Zone Owner, Landing Zone Plan Reader (governance); AMPLS Scoped Resource Contributor (connectivity)&quot;], [&quot;Elevated access&quot;, &quot;needed once for bootstrap&quot;]]' class="hit"><rect class="c-plain " x="640" y="20" width="380" height="50" rx="6"/><use href="#i-mg" x="648" y="27" width="18" height="18"/><text class="t-title" x="671" y="40">Tenant Root Group</text><text class="t-val" x="671" y="53">11111111-… · custom roles defined here</text></g><g data-id="mg-root" data-title="zava" data-kind="Management group" data-props='[[&quot;Management group ID&quot;, &quot;zava&quot;], [&quot;Archetype&quot;, &quot;root_custom&quot;], [&quot;Policy assignments added&quot;, &quot;Audit-HITRUST-HIPAA, Enforce-HC-Tags, Deploy-Diag-LogsCat (ALZ), Deploy-AzActivity-Log (ALZ), Deploy-MDFC-Config (ALZ), Deploy-SvcHealth-BuiltIn (ALZ), Enforce-ACSB (ALZ)&quot;], [&quot;Persona roles&quot;, &quot;Platform-Owners Owner; Network-Ops Reader; Security-Ops alz:Security-Operations; FinOps-Readers Cost Management Reader; Auditors Reader&quot;]]' class="hit"><rect class="c-mg " x="560" y="105" width="540" height="165" rx="6"/><use href="#i-mg" x="568" y="112" width="18" height="18"/><text class="t-cap" x="591" y="118">archetype · root_custom</text><text class="t-title" x="591" y="132">zava</text></g><g data-id="mg-plat" data-title="zava-platform" data-kind="Management group" data-props='[[&quot;Management group ID&quot;, &quot;zava-platform&quot;], [&quot;Archetype&quot;, &quot;platform_custom&quot;], [&quot;Policy assignments added&quot;, &quot;Enable-DDoS-VNET (Audit \u2014 no plan), Deny-MgmtPorts-Internet, Deny-Subnet-Without-Nsg (hub exceptions), Deploy-VM-Backup (jumpbox excluded)&quot;], [&quot;Persona roles&quot;, &quot;Platform-Contributors Contributor; Network-Ops alz:Network-Management&quot;]]' class="hit"><rect class="c-mg " x="40" y="330" width="480" height="150" rx="6"/><use href="#i-mg" x="48" y="337" width="18" height="18"/><text class="t-cap" x="71" y="343">archetype · platform_custom</text><text class="t-title" x="71" y="357">zava-platform</text></g><g data-id="mg-aip" data-title="zava-ai-platform" data-kind="Management group" data-props='[[&quot;Management group ID&quot;, &quot;zava-ai-platform&quot;], [&quot;Archetype&quot;, &quot;ai_platform (base corp)&quot;], [&quot;Policy assignments added&quot;, &quot;Deploy-AIC-Pvt-DNS, Deploy-AIC-Diag-Apim (no LLM logs), Deploy-MDFC-AI, Enforce-GR-APIM0, Enforce-GR-OpenAI0, Enforce-GR-CogServ0, Enforce-GR-EventHub0, Enforce-GR-CosmosDb0, Enforce-GR-KeyVault, Enforce-GR-Storage0&quot;], [&quot;Persona roles&quot;, &quot;AI-Platform-Ops Contributor&quot;], [&quot;Exemptions&quot;, &quot;apim-diag-without-llm-logs (platform-owned); APIM SKU + Logic App storage shared key (after vending)&quot;]]' class="hit"><rect class="c-mg " x="40" y="545" width="480" height="205" rx="6"/><use href="#i-mg" x="48" y="552" width="18" height="18"/><text class="t-cap" x="71" y="558">archetype · ai_platform (base corp)</text><text class="t-title" x="71" y="572">zava-ai-platform</text></g><g data-id="mg-lz" data-title="zava-landingzones" data-kind="Management group" data-props='[[&quot;Management group ID&quot;, &quot;zava-landingzones&quot;], [&quot;Archetype&quot;, &quot;landing_zones_custom&quot;], [&quot;Policy assignments added&quot;, &quot;Deploy-Private-DNS-Zones, Deploy-AIC-Pvt-DNS, (ALZ baseline: NSG, IP forwarding, https storage, VM backup\u2026)&quot;], [&quot;Default MG for new subscriptions&quot;, &quot;yes (ADR-0208)&quot;]]' class="hit"><rect class="c-mg " x="580" y="330" width="500" height="150" rx="6"/><use href="#i-mg" x="588" y="337" width="18" height="18"/><text class="t-cap" x="611" y="343">archetype · landing_zones_custom</text><text class="t-title" x="611" y="357">zava-landingzones</text></g><g data-id="mg-corp" data-title="zava-corp" data-kind="Management group" data-props='[[&quot;Management group ID&quot;, &quot;zava-corp&quot;], [&quot;Archetype&quot;, &quot;corp_custom&quot;], [&quot;Policy assignments added&quot;, &quot;\u2212 Deploy-Private-DNS-Zones, (inherited from landingzones), (ALZ corp: deny public,  endpoints, hybrid networking)&quot;]]' class="hit"><rect class="c-mg " x="560" y="545" width="230" height="150" rx="6"/><use href="#i-mg" x="568" y="552" width="18" height="18"/><text class="t-cap" x="591" y="558">archetype · corp_custom</text><text class="t-title" x="591" y="572">zava-corp</text></g><g data-id="mg-phi" data-title="zava-corp-phi" data-kind="Management group" data-props='[[&quot;Management group ID&quot;, &quot;zava-corp-phi&quot;], [&quot;Archetype&quot;, &quot;corp_phi (base corp)&quot;], [&quot;Policy assignments added&quot;, &quot;Deny-Bing-Grounding, Enforce-PHI-Tag, Deploy-MDFC-AI, Enforce-GR-OpenAI0, Enforce-GR-CogServ0, Enforce-GR-MachLearn0, Enforce-GR-ContApps0, Enforce-GR-ContReg0, Enforce-GR-CosmosDb0, Enforce-GR-Storage0, Enforce-GR-KeyVault, Enforce-GR-PostgreSQL0&quot;]]' class="hit"><rect class="c-mg " x="805" y="545" width="300" height="245" rx="6"/><use href="#i-mg" x="813" y="552" width="18" height="18"/><text class="t-cap" x="836" y="558">archetype · corp_phi (base corp)</text><text class="t-title" x="836" y="572">zava-corp-phi</text></g><g data-id="mg-online" data-title="zava-online" data-kind="Management group" data-props='[[&quot;Management group ID&quot;, &quot;zava-online&quot;], [&quot;Archetype&quot;, &quot;online_custom&quot;], [&quot;Policy assignments added&quot;, &quot;(ALZ online baseline)&quot;]]' class="hit"><rect class="c-mg " x="1120" y="545" width="220" height="150" rx="6"/><use href="#i-mg" x="1128" y="552" width="18" height="18"/><text class="t-cap" x="1151" y="558">archetype · online_custom</text><text class="t-title" x="1151" y="572">zava-online</text></g><g data-id="mg-sand" data-title="zava-sandbox" data-kind="Management group" data-props='[[&quot;Management group ID&quot;, &quot;zava-sandbox&quot;], [&quot;Archetype&quot;, &quot;sandbox_custom&quot;], [&quot;Policy assignments added&quot;, &quot;(ALZ sandbox baseline)&quot;]]' class="hit"><rect class="c-mg " x="1100" y="330" width="225" height="110" rx="6"/><use href="#i-mg" x="1108" y="337" width="18" height="18"/><text class="t-cap" x="1131" y="343">archetype · sandbox_custom</text><text class="t-title" x="1131" y="357">zava-sandbox</text></g><g data-id="mg-decom" data-title="zava-decommissioned" data-kind="Management group" data-props='[[&quot;Management group ID&quot;, &quot;zava-decommissioned&quot;], [&quot;Archetype&quot;, &quot;decommissioned_custom&quot;], [&quot;Policy assignments added&quot;, &quot;(ALZ decommissioned)&quot;]]' class="hit"><rect class="c-mg " x="1340" y="330" width="290" height="110" rx="6"/><use href="#i-mg" x="1348" y="337" width="18" height="18"/><text class="t-cap" x="1371" y="343">archetype · decommissioned_custom</text><text class="t-title" x="1371" y="357">zava-decommissioned</text></g><g data-id="mg-canary" data-title="zava-canary" data-kind="Management group" data-props='[[&quot;Purpose&quot;, &quot;test governance before prod; develop branch applies&quot;], [&quot;Roles&quot;, &quot;own Landing Zone Owner / Plan Reader (canary) role GUIDs&quot;]]' class="hit"><rect class="c-mg " x="1180" y="105" width="450" height="165" rx="6"/><use href="#i-mg" x="1188" y="112" width="18" height="18"/><text class="t-cap" x="1211" y="118">canary tree</text><text class="t-title" x="1211" y="132">zava-canary</text><text class="t-val" x="1211" y="145">same archetypes, -canary suffixes · sub-canary in corp-phi-canary</text></g><g data-id="rollout" data-title="Policy rollout switch (platform ADR-0030, ADR-0203)" data-kind="Note" class="hit"><rect class="c-note " x="40" y="815" width="520" height="225" rx="6"/><use href="#i-policy" x="48" y="822" width="18" height="18"/><text class="t-title" x="71" y="835">Policy rollout switch (platform ADR-0030, ADR-0203)</text></g><g data-id="roles" data-title="Custom roles and who holds them" data-kind="Note" class="hit"><rect class="c-note " x="580" y="815" width="525" height="225" rx="6"/><use href="#i-uami" x="588" y="822" width="18" height="18"/><text class="t-title" x="611" y="835">Custom roles and who holds them</text></g><g data-id="exempt" data-title="Exemptions as code (platform ADR-0032, ADR-0075, ADR-0124)" data-kind="Note" class="hit"><rect class="c-warn " x="1125" y="815" width="505" height="225" rx="6"/><use href="#i-exemption" x="1133" y="822" width="18" height="18"/><text class="t-title" x="1156" y="835">Exemptions as code (platform ADR-0032, ADR-0075, ADR-0124)</text></g><g class="flows"><path id="inh-trg" data-id="inh-trg" data-title="Control / deployment" data-kind="Flow · Control / deployment" class="flow mgmt" d="M830.0,70.0 L830.0,105.0" data-speed="50"/><path id="inh-plat" data-id="inh-plat" data-title="Control / deployment" data-kind="Flow · Control / deployment" class="flow mgmt" d="M830.0,270.0 L830.0,305.0 L280.0,305.0 L280.0,330.0" data-speed="60"/><path id="inh-lz" data-id="inh-lz" data-title="Control / deployment" data-kind="Flow · Control / deployment" class="flow mgmt" d="M830.0,270.0 L830.0,305.0 L830.0,305.0 L830.0,330.0" data-speed="60"/><path id="inh-sand" data-id="inh-sand" data-title="Control / deployment" data-kind="Flow · Control / deployment" class="flow mgmt" d="M830.0,270.0 L830.0,305.0 L1212.5,305.0 L1212.5,330.0" data-speed="60"/><path id="inh-decom" data-id="inh-decom" data-title="Control / deployment" data-kind="Flow · Control / deployment" class="flow mgmt" d="M830.0,270.0 L830.0,305.0 L1485.0,305.0 L1485.0,330.0" data-speed="60"/><path id="inh-aip" data-id="inh-aip" data-title="Control / deployment" data-kind="Flow · Control / deployment" class="flow mgmt" d="M280.0,480.0 L280.0,545.0" data-speed="60"/><path id="inh-corp" data-id="inh-corp" data-title="Control / deployment" data-kind="Flow · Control / deployment" class="flow mgmt" d="M830.0,480.0 L830.0,515.0 L675.0,515.0 L675.0,545.0" data-speed="60"/><path id="inh-phi" data-id="inh-phi" data-title="Control / deployment" data-kind="Flow · Control / deployment" class="flow mgmt" d="M830.0,480.0 L830.0,515.0 L955.0,515.0 L955.0,545.0" data-speed="60"/><path id="inh-online" data-id="inh-online" data-title="Control / deployment" data-kind="Flow · Control / deployment" class="flow mgmt" d="M830.0,480.0 L830.0,515.0 L1230.0,515.0 L1230.0,545.0" data-speed="60"/><path id="inh-canary" data-id="inh-canary" data-title="Control / deployment" data-kind="Flow · Control / deployment" class="flow mgmt" d="M1020.0,45.0 L1405.0,45.0 L1405.0,105.0" data-speed="50"/></g><text class="t-val" x="572" y="155" text-anchor="start">＋ Audit-HITRUST-HIPAA</text><text class="t-val" x="572" y="168" text-anchor="start">＋ Enforce-HC-Tags</text><text class="t-val" x="572" y="181" text-anchor="start">＋ Deploy-Diag-LogsCat (ALZ)</text><text class="t-val" x="572" y="194" text-anchor="start">＋ Deploy-AzActivity-Log (ALZ)</text><text class="t-val" x="572" y="207" text-anchor="start">＋ Deploy-MDFC-Config (ALZ)</text><text class="t-val" x="572" y="220" text-anchor="start">＋ Deploy-SvcHealth-BuiltIn (ALZ)</text><text class="t-val" x="572" y="233" text-anchor="start">＋ Enforce-ACSB (ALZ)</text><text class="t-val" x="52" y="380" text-anchor="start">＋ Enable-DDoS-VNET (Audit — no plan)</text><text class="t-val" x="52" y="393" text-anchor="start">＋ Deny-MgmtPorts-Internet</text><text class="t-val" x="52" y="406" text-anchor="start">＋ Deny-Subnet-Without-Nsg (hub exceptions)</text><text class="t-val" x="52" y="419" text-anchor="start">＋ Deploy-VM-Backup (jumpbox excluded)</text><g><rect class="badge amber" x="52" y="458" width="81.6" height="15" rx="7.5"/><text class="badge-t" x="92.8" y="469" text-anchor="middle">sub-platform</text></g><text class="t-val" x="52" y="595" text-anchor="start">＋ Deploy-AIC-Pvt-DNS</text><text class="t-val" x="52" y="608" text-anchor="start">＋ Deploy-AIC-Diag-Apim (no LLM logs)</text><text class="t-val" x="52" y="621" text-anchor="start">＋ Deploy-MDFC-AI</text><text class="t-val" x="52" y="634" text-anchor="start">＋ Enforce-GR-APIM0</text><text class="t-val" x="52" y="647" text-anchor="start">＋ Enforce-GR-OpenAI0</text><text class="t-val" x="52" y="660" text-anchor="start">＋ Enforce-GR-CogServ0</text><text class="t-val" x="52" y="673" text-anchor="start">＋ Enforce-GR-EventHub0</text><text class="t-small" x="52" y="686" text-anchor="start">＋ 3 more (hover)</text><g><rect class="badge amber" x="52" y="728" width="81.6" height="15" rx="7.5"/><text class="badge-t" x="92.8" y="739" text-anchor="middle">sub-aigw-dev</text></g><g><rect class="badge amber" x="139.6" y="728" width="87.39999999999999" height="15" rx="7.5"/><text class="badge-t" x="183.29999999999998" y="739" text-anchor="middle">sub-aigw-prod</text></g><text class="t-val" x="592" y="380" text-anchor="start">＋ Deploy-Private-DNS-Zones</text><text class="t-val" x="592" y="393" text-anchor="start">＋ Deploy-AIC-Pvt-DNS</text><text class="t-val" x="592" y="406" text-anchor="start">(ALZ baseline: NSG, IP forwarding, https storage, VM backup…)</text><text class="t-val" x="572" y="595" text-anchor="start">− Deploy-Private-DNS-Zones</text><text class="t-val" x="572" y="608" text-anchor="start">(inherited from landingzones)</text><text class="t-val" x="572" y="621" text-anchor="start">(ALZ corp: deny public</text><text class="t-val" x="572" y="634" text-anchor="start">＋  endpoints, hybrid networking)</text><text class="t-val" x="817" y="595" text-anchor="start">＋ Deny-Bing-Grounding</text><text class="t-val" x="817" y="608" text-anchor="start">＋ Enforce-PHI-Tag</text><text class="t-val" x="817" y="621" text-anchor="start">＋ Deploy-MDFC-AI</text><text class="t-val" x="817" y="634" text-anchor="start">＋ Enforce-GR-OpenAI0</text><text class="t-val" x="817" y="647" text-anchor="start">＋ Enforce-GR-CogServ0</text><text class="t-val" x="817" y="660" text-anchor="start">＋ Enforce-GR-MachLearn0</text><text class="t-val" x="817" y="673" text-anchor="start">＋ Enforce-GR-ContApps0</text><text class="t-small" x="817" y="686" text-anchor="start">＋ 5 more (hover)</text><g><rect class="badge amber" x="817" y="768" width="75.8" height="15" rx="7.5"/><text class="badge-t" x="854.9" y="779" text-anchor="middle">sub-ska-dev</text></g><g><rect class="badge amber" x="898.8" y="768" width="81.6" height="15" rx="7.5"/><text class="badge-t" x="939.5999999999999" y="779" text-anchor="middle">sub-ska-prod</text></g><text class="t-val" x="1132" y="595" text-anchor="start">(ALZ online baseline)</text><g><rect class="badge amber" x="1132" y="673" width="70.0" height="15" rx="7.5"/><text class="badge-t" x="1167.0" y="684" text-anchor="middle">sub-portal</text></g><text class="t-val" x="1112" y="380" text-anchor="start">(ALZ sandbox baseline)</text><text class="t-val" x="1352" y="380" text-anchor="start">(ALZ decommissioned)</text><text class="t-val" x="1192" y="165" text-anchor="start">zava-canary</text><text class="t-val" x="1192" y="179" text-anchor="start">├─ zava-platform-canary</text><text class="t-val" x="1192" y="193" text-anchor="start">│  └─ zava-ai-platform-canary</text><text class="t-val" x="1192" y="207" text-anchor="start">├─ zava-landingzones-canary</text><text class="t-val" x="1192" y="221" text-anchor="start">│  └─ corp / corp-phi / online -canary</text><text class="t-val" x="1192" y="235" text-anchor="start">└─ sandbox / decommissioned -canary</text><g class="keep"><circle class="pin" cx="62" cy="862" r="9"/><text class="pin-t" x="62" y="865.5" text-anchor="middle">1</text></g><text class="t-label" x="80" y="860" text-anchor="start" font-weight="600">DoNotEnforce</text><text class="t-small" x="80" y="874" text-anchor="start">every library assignment audits only (now)</text><g class="keep"><circle class="pin" cx="62" cy="904" r="9"/><text class="pin-t" x="62" y="907.5" text-anchor="middle">2</text></g><text class="t-label" x="80" y="902" text-anchor="start" font-weight="600">Default · canary</text><text class="t-small" x="80" y="916" text-anchor="start">switch policy_enforcement_mode in canary, review</text><g class="keep"><circle class="pin" cx="62" cy="946" r="9"/><text class="pin-t" x="62" y="949.5" text-anchor="middle">3</text></g><text class="t-label" x="80" y="944" text-anchor="start" font-weight="600">Default · prod</text><text class="t-small" x="80" y="958" text-anchor="start">switch prod before the AI gateway is built</text><g class="keep"><circle class="pin" cx="62" cy="988" r="9"/><text class="pin-t" x="62" y="991.5" text-anchor="middle">4</text></g><text class="t-label" x="80" y="986" text-anchor="start" font-weight="600">Exemptions</text><text class="t-small" x="80" y="1000" text-anchor="start">added by PR once vending created the gateway RGs</text><text class="t-small" x="592" y="860" text-anchor="start">Zava Platform Management Group Contributor — platform apply (tenant root)</text><text class="t-small" x="592" y="875" text-anchor="start">  MG / policy / role / diagnostics writes + Microsoft.Network/register/action</text><text class="t-small" x="592" y="890" text-anchor="start">Zava Platform Subscription Owner — platform apply on sub-platform, sub-canary</text><text class="t-small" x="592" y="905" text-anchor="start">Zava Platform Reader — platform + vending plan (tenant root)</text><text class="t-small" x="592" y="920" text-anchor="start">Zava Landing Zone Owner — vending apply on landingzones + ai-platform</text><text class="t-small" x="592" y="935" text-anchor="start">  &#x27;*&#x27; minus policy, MG, role definition and hybrid-network writes</text><text class="t-small" x="592" y="950" text-anchor="start">Zava Landing Zone Plan Reader — every landing-zone plan identity</text><text class="t-small" x="592" y="965" text-anchor="start">  */read + list-keys actions Terraform&#x27;s refresh needs (ADR-0123)</text><text class="t-small" x="592" y="980" text-anchor="start">Zava AMPLS Scoped Resource Contributor — gateway + agent LZ apply</text><text class="t-small" x="1137" y="860" text-anchor="start">apim-diag-without-llm-logs — Mitigated · platform-owned · active</text><text class="t-small" x="1137" y="875" text-anchor="start">  root Deploy-Diag-LogsCat / apimanagement-service at ai-platform</text><text class="t-small" x="1137" y="890" text-anchor="start">aigw-prod-apim-sku — Mitigated (Deny-Apim-Sku-Vnet)</text><text class="t-small" x="1137" y="905" text-anchor="start">  StandardV2 + VNet integration + PE (ai-platform ADR-0004)</text><text class="t-small" x="1137" y="920" text-anchor="start">aigw-&lt;env&gt;-usage-storage-shared-key — Waiver, 90 days</text><text class="t-small" x="1137" y="935" text-anchor="start">  Deny-Storage-Shared-Key for the Logic App storage</text><text class="t-small" x="1137" y="950" text-anchor="start">Gateway entries are committed commented-out until vending</text><text class="t-small" x="1137" y="965" text-anchor="start">has created rg-aigw-&lt;env&gt;-eus2-001 (scope must exist).</text></svg></section>
+  <aside class="panel">
+    <h2>Details</h2>
+    <div class="details" id="details"><div class="hint">Hover any element for its values; click to pin them here.</div></div>
+    <h2>Walk-through</h2><ol class="steps" id="steps"></ol>
+    <h2>Legend</h2>
+    <div class="legend"><div class="row"><svg width="30" height="16"><rect class="c-mg" x="1" y="1" width="28" height="14" rx="3" style="fill:var(--mg-soft, transparent)"/></svg>Management group</div><div class="row"><svg width="30" height="16"><path d="M2 8 H28" stroke="#6b7a8f" stroke-width="2" stroke-dasharray="6 3"/><circle cx="15" cy="8" r="3.5" fill="#6b7a8f"/></svg>Deployment / control</div></div>
+    <h2>Notes</h2>
+    <div class="notes"><ul><li>Policy content comes from the <b>ALZ Library</b> (platform/alz 2026.11.0) through <code>avm-ptn-alz</code>; Zava adds archetype overrides and custom definitions in <code>platform/governance/lib</code>.</li>
+<li>ALZ baseline assignments are summarised; the lines marked ＋ are Zava's additions.</li>
+<li>Persona roles come from <code>persona_role_assignments</code> once group object IDs are in tfvars.</li></ul></div>
+  </aside>
+</main>
+<footer class="src">Values from the code as of 2026-11-16. platform/governance/lib (archetype overrides, architecture definitions), variables.tf, main.vending.tf, platform/connectivity/main.rights.tf.</footer>
+<script type="application/json" id="scenario">[{"title": "Root and custom roles", "text": "Custom roles live at the Tenant Root Group; zava is the ALZ root with HIPAA/HITRUST audit and healthcare tags.", "focus": ["trg", "mg-root", "roles"], "flows": ["inh-trg"]}, {"title": "Platform", "text": "Lite pattern: management, connectivity and identity policies sit at zava-platform with sub-platform.", "focus": ["mg-plat"], "flows": ["inh-plat"]}, {"title": "AI platform", "text": "ai_platform archetype: corp rules + AI guardrails + Defender for AI + APIM logs without LLM content.", "focus": ["mg-aip", "exempt"], "flows": ["inh-aip"]}, {"title": "Landing zones", "text": "Private DNS policies at landingzones; corp-phi adds the PHI tag, denies Bing grounding and enforces AI/data guardrails.", "focus": ["mg-lz", "mg-corp", "mg-phi", "mg-online"], "flows": ["inh-lz", "inh-corp", "inh-phi", "inh-online"]}, {"title": "Rollout", "text": "Everything audits first (DoNotEnforce); canary switches to Default first, prod before the gateway.", "focus": ["rollout"]}, {"title": "Canary tree", "text": "A full mirror tree with -canary suffixes tests governance changes from the develop branch.", "focus": ["mg-canary"], "flows": ["inh-canary"]}]</script>
+</body>
+</html>

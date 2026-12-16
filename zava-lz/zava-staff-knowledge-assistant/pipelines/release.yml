@@ -1,0 +1,87 @@
+# Staff knowledge assistant release: knowledge index → agent → evaluation, in one environment per run
+# (ska ADR-0108, ADR-0103, ADR-0110, ADR-0111). Runs after a push that changes the application, and after
+# every successful run of the infra pipeline (a rebuilt landing zone gets its knowledge and agent back).
+#   develop → dev:  deploy without approval, smoke evaluation (12 Q&A + guardrails)
+#   main    → prod: deploy after approval on the ska-prod environment, full evaluation
+# Other branches have no release; ci.yml validates them.
+trigger:
+  branches:
+    include: [develop, main]
+  paths:
+    include: [agent, knowledge, evaluation, common, requirements.txt, pipelines/release.yml, pipelines/templates/release-stages.yml, pipelines/variables]
+
+pr: none
+
+parameters:
+  - name: deployKnowledge
+    displayName: Upload documents and create or update the AI Search definitions
+    type: boolean
+    default: true
+  - name: deployAgent
+    displayName: Create or update the Foundry agent
+    type: boolean
+    default: true
+  - name: runEvaluation
+    displayName: Run the evaluation gate
+    type: boolean
+    default: true
+  - name: evaluationScope
+    displayName: Evaluation scope (auto = smoke in dev, full in prod)
+    type: string
+    default: auto
+    values: [auto, smoke, full]
+
+resources:
+  repositories:
+    # Shared install step and terraform init/output steps; modules called by infra/ by relative path.
+    - repository: zava-platform
+      type: git
+      name: zava-platform
+      ref: refs/heads/main
+    # Needed only so `terraform init` of infra/ can resolve the template's relative path (ska ADR-0100).
+    - repository: zava-ai-platform
+      type: git
+      name: zava-ai-platform
+      ref: refs/heads/main
+  pipelines:
+    # A successful landing-zone run on develop or main releases the same branch's application.
+    - pipeline: infra
+      source: ska-infra
+      trigger:
+        branches:
+          include: [develop, main]
+
+pool:
+  name: mdp-devops-eus2-001
+
+variables:
+  - ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
+      - template: variables/prod.yml
+  - ${{ else }}:
+      - template: variables/dev.yml
+
+stages:
+  - ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
+      - template: templates/release-stages.yml
+        parameters:
+          environment: prod
+          releaseBranch: refs/heads/main
+          deployKnowledge: ${{ parameters.deployKnowledge }}
+          deployAgent: ${{ parameters.deployAgent }}
+          runEvaluation: ${{ parameters.runEvaluation }}
+          ${{ if eq(parameters.evaluationScope, 'auto') }}:
+            evaluationScope: full
+          ${{ else }}:
+            evaluationScope: ${{ parameters.evaluationScope }}
+  - ${{ else }}:
+      - template: templates/release-stages.yml
+        parameters:
+          environment: dev
+          releaseBranch: refs/heads/develop
+          deployKnowledge: ${{ parameters.deployKnowledge }}
+          deployAgent: ${{ parameters.deployAgent }}
+          runEvaluation: ${{ parameters.runEvaluation }}
+          ${{ if eq(parameters.evaluationScope, 'auto') }}:
+            evaluationScope: smoke
+          ${{ else }}:
+            evaluationScope: ${{ parameters.evaluationScope }}

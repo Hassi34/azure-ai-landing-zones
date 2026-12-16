@@ -1,0 +1,218 @@
+{
+    "failed_checks": [
+        {
+            "file": "/bootstrap/main.azuredevops.tf",
+            "findings": [
+                {
+                    "resource": "azuredevops_git_repository.this[\"zava-agent-portal\"]",
+                    "check_ids": [
+                        "CKV2_ADO_1"
+                    ]
+                },
+                {
+                    "resource": "azuredevops_git_repository.this[\"zava-ai-gateway-config\"]",
+                    "check_ids": [
+                        "CKV2_ADO_1"
+                    ]
+                },
+                {
+                    "resource": "azuredevops_git_repository.this[\"zava-ai-platform\"]",
+                    "check_ids": [
+                        "CKV2_ADO_1"
+                    ]
+                },
+                {
+                    "resource": "azuredevops_git_repository.this[\"zava-platform\"]",
+                    "check_ids": [
+                        "CKV2_ADO_1"
+                    ]
+                },
+                {
+                    "resource": "azuredevops_git_repository.this[\"zava-staff-knowledge-assistant\"]",
+                    "check_ids": [
+                        "CKV2_ADO_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/bootstrap/main.identities.tf",
+            "findings": [
+                {
+                    "resource": "identity",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/bootstrap/main.network.tf",
+            "findings": [
+                {
+                    "resource": "nsg_devops[\"agents\"]",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "nsg_devops[\"pe\"]",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "vnet_devops",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/bootstrap/main.pool.tf",
+            "findings": [
+                {
+                    "resource": "managed_devops_pool",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/bootstrap/main.roles.tf",
+            "findings": [
+                {
+                    "resource": "azurerm_role_definition.subscription_owner",
+                    "check_ids": [
+                        "CKV_AZURE_39"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/bootstrap/main.state.tf",
+            "findings": [
+                {
+                    "resource": "state_storage[\"bootstrap\"]",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "state_storage[\"identity\"]",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "state_storage[\"platform\"]",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "state_storage[\"vending\"]",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/identity/portal.tf",
+            "findings": [
+                {
+                    "resource": "azuread_application_federated_identity_credential.portal_backend",
+                    "check_ids": [
+                        "CKV_AZURE_249"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/modules/subnet-baseline/main.tf",
+            "findings": [
+                {
+                    "resource": "network_security_group",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "subnet",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/platform/connectivity/main.tf",
+            "findings": [
+                {
+                    "resource": "hub",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/platform/governance/main.management.groups.tf",
+            "findings": [
+                {
+                    "resource": "alz",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/platform/governance/main.vending.tf",
+            "findings": [
+                {
+                    "resource": "azurerm_role_definition.landing_zone_owner",
+                    "check_ids": [
+                        "CKV_AZURE_39"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/platform/management/main.tf",
+            "findings": [
+                {
+                    "resource": "management",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/vending/modules/landing-zone/main.state.tf",
+            "findings": [
+                {
+                    "resource": "module.landing_zone.state_storage",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/vending/modules/landing-zone/main.subscription.tf",
+            "findings": [
+                {
+                    "resource": "module.landing_zone.subscription",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        }
+    ]
+}

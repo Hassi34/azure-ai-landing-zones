@@ -1,0 +1,17 @@
+# Test fixture: an agent file (the second agent of landing zone sta).
+app: leave-helper
+env: dev
+owner_group: grp-agent-sta-devs
+data_origin: synthetic
+callers:
+  - name: id-agent-sta-leave-dev-eus2
+    object_id: 33333333-3333-4333-8333-333333333333
+landing_zone: sta
+models: [gpt-5-mini]
+limits:
+  tokens_per_minute: 5000
+  tokens_per_month: 500000
+content_safety:
+  prompt_shields: true
+data_protection:
+  data_classification: confidential

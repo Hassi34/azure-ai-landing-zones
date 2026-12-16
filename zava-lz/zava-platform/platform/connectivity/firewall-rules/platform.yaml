@@ -1,0 +1,66 @@
+# Platform: jumpbox and the shared DevOps agent pool (owner: Platform-Owners / Network-Ops).
+name: rcg-platform
+priority: 200
+application_rule_collections:
+  - name: arc-jumpbox
+    priority: 100
+    action: Allow
+    rules:
+      - name: entra-sign-in
+        source_addresses: ["@jumpbox"]
+        destination_fqdns: ["login.microsoftonline.com", "*.login.microsoftonline.com", "enterpriseregistration.windows.net", "pas.windows.net", "device.login.microsoftonline.com"]
+        protocols: [{ type: Https, port: 443 }]
+      - name: azure-portal
+        source_addresses: ["@jumpbox"]
+        destination_fqdns: ["portal.azure.com", "*.portal.azure.com", "*.portal.azure.net", "management.azure.com", "*.azure-api.net", "graph.microsoft.com", "aka.ms"]
+        protocols: [{ type: Https, port: 443 }]
+      - name: windows-update
+        source_addresses: ["@jumpbox"]
+        destination_fqdns: ["*.update.microsoft.com", "*.windowsupdate.com", "*.delivery.mp.microsoft.com", "go.microsoft.com"]
+        protocols: [{ type: Https, port: 443 }, { type: Http, port: 80 }]
+  - name: arc-devops-pool
+    priority: 200
+    action: Allow
+    rules:
+      - name: azure-devops
+        source_addresses: ["@devops"]
+        destination_fqdns: ["dev.azure.com", "*.dev.azure.com", "*.visualstudio.com", "*.vsassets.io", "*.vsblob.io", "*.vstmrblob.vsassets.io", "vstsagentpackage.azureedge.net", "download.agent.dev.azure.com"]
+        protocols: [{ type: Https, port: 443 }]
+      - name: azure-control-plane
+        source_addresses: ["@devops"]
+        destination_fqdns: ["login.microsoftonline.com", "management.azure.com", "graph.microsoft.com"]
+        protocols: [{ type: Https, port: 443 }]
+      - name: terraform-and-tools
+        source_addresses: ["@devops"]
+        destination_fqdns: ["registry.terraform.io", "releases.hashicorp.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "pypi.org", "files.pythonhosted.org"]
+        protocols: [{ type: Https, port: 443 }]
+      # Agent portal pipelines (zava-agent-portal/docs/handover-to-platform.md §4.2).
+      - name: npm-and-node
+        source_addresses: ["@devops"]
+        destination_fqdns: ["registry.npmjs.org", "nodejs.org"]
+        protocols: [{ type: Https, port: 443 }]
+      - name: container-images
+        # base images (Docker Hub), Trivy database, image push to the portal registries
+        source_addresses: ["@devops"]
+        destination_fqdns: ["registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com", "mirror.gcr.io", "ghcr.io", "pkg-containers.githubusercontent.com", "*.azurecr.io", "*.blob.core.windows.net"]
+        protocols: [{ type: Https, port: 443 }]
+      - name: static-web-apps-deploy
+        # unverified host list — check the firewall log on the first portal deploy
+        source_addresses: ["@devops"]
+        destination_fqdns: ["aka.ms", "*.azurestaticapps.net"]
+        protocols: [{ type: Https, port: 443 }]
+network_rule_collections:
+  - name: nrc-platform
+    priority: 300
+    action: Allow
+    rules:
+      - name: azure-monitor
+        source_addresses: ["@jumpbox", "@devops"]
+        destination_addresses: ["AzureMonitor"]
+        destination_ports: ["443"]
+        protocols: [TCP]
+      - name: windows-activation
+        source_addresses: ["@jumpbox"]
+        destination_addresses: ["20.118.99.224", "40.83.235.53", "23.102.135.246"]
+        destination_ports: ["1688"]
+        protocols: [TCP]

@@ -1,0 +1,31 @@
+# Repository validation for zava-platform. Runs on pushes to develop/main and as PR build validation
+# (branch policies created by bootstrap — Azure Repos ignores YAML pr: triggers). No Azure access.
+trigger:
+  branches:
+    include: [develop, main]
+
+pr: none
+
+pool:
+  name: mdp-devops-eus2-001
+
+stages:
+  - stage: validate
+    displayName: Validate
+    jobs:
+      - template: templates/jobs/validate.yml
+        parameters:
+          roots:
+            - bootstrap
+            - identity
+            - identity/assignments
+            - platform/governance
+            - platform/management
+            - platform/connectivity
+            - vending
+            - vending/modules/landing-zone
+            - modules/naming
+            - modules/tags
+            - modules/private-endpoint
+            - modules/subnet-baseline
+            - modules/budget

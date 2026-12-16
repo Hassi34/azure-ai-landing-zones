@@ -1,0 +1,121 @@
+# Deploy stage (portal ADR-0115): after the infrastructure, put this run's artifacts into the environment.
+#   1. terraform output (apply identity, the environment's state) → names, the SPA's config.json values
+#   2. backend: load the image artifact, push it to the environment's registry (AcrPush), point the
+#      container app at it (az containerapp update; Terraform ignores the image)
+#   3. SPA: write config.json, read the Static Web App's deployment token with the apply identity (never
+#      stored), deploy with the Static Web Apps CLI
+# Runs only on the environment's branch, after the build and after the infrastructure apply (or after a plan
+# with no changes). Approval: the portal-<env> environment (prod).
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: applyBranch
+    type: string
+  - name: swaCliVersion # @azure/static-web-apps-cli, pinned
+    type: string
+    default: 2.1.0
+
+stages:
+  - stage: deploy_portal_${{ parameters.environment }}
+    displayName: Deploy app (portal-${{ parameters.environment }})
+    dependsOn:
+      - build
+      - plan_portal_${{ parameters.environment }}_infra
+      - apply_portal_${{ parameters.environment }}_infra
+    condition: >-
+      and(not(failed()), not(canceled()),
+          eq(variables['Build.SourceBranch'], '${{ parameters.applyBranch }}'))
+    variables:
+      - group: vg-portal-${{ parameters.environment }}
+      - name: TF_DATA_DIR
+        value: $(Agent.TempDirectory)/tfdata
+      - name: REPO
+        value: $(Pipeline.Workspace)/s/zava-agent-portal
+      - name: TF_OUTPUTS
+        value: $(Agent.TempDirectory)/tf-outputs.json
+    jobs:
+      - deployment: deploy
+        displayName: Push image, update backend, deploy SPA
+        environment: portal-${{ parameters.environment }}
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: spa
+                - download: current
+                  artifact: backend-image
+
+                - checkout: self
+                  path: s/zava-agent-portal
+                - checkout: zava-platform
+                  path: s/zava-platform
+
+                - template: pipelines/templates/steps/install-tools.yml@zava-platform
+                  parameters:
+                    tools: [terraform]
+                    platformRoot: $(Pipeline.Workspace)/s/zava-platform
+                    terraformVersionFile: $(Pipeline.Workspace)/s/zava-agent-portal/.terraform-version
+
+                - template: pipelines/templates/steps/terraform-init.yml@zava-platform
+                  parameters:
+                    workingDirectory: $(REPO)/infra
+                    role: apply
+                    stateKey: infra.tfstate
+
+                - template: pipelines/templates/steps/terraform.yml@zava-platform
+                  parameters:
+                    displayName: terraform output
+                    name: outputs
+                    workingDirectory: $(REPO)/infra
+                    role: apply
+                    script: terraform output -json > "$(TF_OUTPUTS)"
+
+                - task: AzureCLI@2
+                  displayName: Backend image → registry → container app
+                  inputs:
+                    azureSubscription: sc-portal-${{ parameters.environment }}-apply # created by vending
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      az config set extension.use_dynamic_install=yes_without_prompt --only-show-errors
+                      out="$(TF_OUTPUTS)"
+                      rg=$(jq -r '.resource_group_name.value' "$out")
+                      registry=$(jq -r '.backend.value.registry_name' "$out")
+                      app=$(jq -r '.backend.value.container_app_name' "$out")
+                      image="$(jq -r '.backend.value.image_repository' "$out"):$(Build.SourceVersion)"
+
+                      docker load --input "$(Pipeline.Workspace)/backend-image/portal-api.tar.gz"
+                      docker tag "portal-api:$(Build.SourceVersion)" "$image"
+                      az acr login --name "$registry" --only-show-errors
+                      docker push "$image"
+                      az containerapp update --name "$app" --resource-group "$rg" --image "$image" --only-show-errors --output none
+                      echo "Backend now runs $image"
+
+                - task: UseNode@1
+                  displayName: Node.js 24
+                  inputs:
+                    version: "24.x"
+
+                - task: AzureCLI@2
+                  displayName: SPA → Static Web App
+                  inputs:
+                    azureSubscription: sc-portal-${{ parameters.environment }}-apply
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      out="$(TF_OUTPUTS)"
+                      rg=$(jq -r '.resource_group_name.value' "$out")
+                      swa=$(jq -r '.static_web_app.value.name' "$out")
+                      site="$(Pipeline.Workspace)/spa"
+
+                      jq '.spa_config.value' "$out" > "$site/config.json"
+                      echo "config.json:"; cat "$site/config.json"
+
+                      token=$(az staticwebapp secrets list --name "$swa" --resource-group "$rg" --query properties.apiKey --output tsv)
+                      echo "##vso[task.setsecret]$token"
+                      SWA_CLI_DEPLOYMENT_TOKEN="$token" npx --yes "@azure/static-web-apps-cli@${{ parameters.swaCliVersion }}" deploy "$site" --env production
+                      echo "SPA deployed to https://$(jq -r '.static_web_app.value.default_host' "$out")/"

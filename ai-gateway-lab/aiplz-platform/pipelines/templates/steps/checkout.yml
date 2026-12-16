@@ -1,0 +1,44 @@
+# Check out the platform repository and, if different, the repository being deployed, at fixed paths:
+#   $(Pipeline.Workspace)/s/aiplz-platform   (pipeline scripts, platform stacks)
+#   $(Pipeline.Workspace)/s/<repository>     (the repository being deployed)
+# Every other template builds its paths from these two, whichever pipeline runs it (own CD, lab-up, lab-down, an
+# agent project's -up/-down). Every job starts here, so this is also where `repository` is checked (ADR-047): YAML
+# parameters cannot match a pattern, so any agent-<name> is accepted and anything else fails the job at once.
+parameters:
+  - name: platformAlias # alias of aiplz-platform in the running pipeline: self in its own pipelines, platform elsewhere
+    type: string
+    values: [self, platform]
+  - name: repository # the repository being deployed (its folder name under s/): aiplz-platform, aiplz-gateway-config or agent-<name>
+    type: string
+    default: aiplz-platform
+  - name: repositoryAlias # its alias in the running pipeline (ignored for aiplz-platform)
+    type: string
+    default: self
+    values: [self, platform, gwcfg]
+  - name: fetchDepth # of the deployed repository; 0 = full history (orphan onboarding states are recovered from it)
+    type: number
+    default: 1
+
+steps:
+  - ${{ if not(or(in(parameters.repository, 'aiplz-platform', 'aiplz-gateway-config'), startsWith(parameters.repository, 'agent-'))) }}:
+      - bash: |
+          echo "##vso[task.logissue type=error]templates/steps/checkout.yml: repository '${{ parameters.repository }}' is not aiplz-platform, aiplz-gateway-config or agent-<name>."
+          exit 1
+        displayName: Invalid repository parameter
+  - ${{ if eq(parameters.repository, 'aiplz-platform') }}:
+      - checkout: ${{ parameters.platformAlias }}
+        path: s/aiplz-platform
+        fetchDepth: ${{ parameters.fetchDepth }}
+        clean: true
+        persistCredentials: false
+  - ${{ else }}:
+      - checkout: ${{ parameters.platformAlias }}
+        path: s/aiplz-platform
+        fetchDepth: 1
+        clean: true
+        persistCredentials: false
+      - checkout: ${{ parameters.repositoryAlias }}
+        path: s/${{ parameters.repository }}
+        fetchDepth: ${{ parameters.fetchDepth }}
+        clean: true
+        persistCredentials: false

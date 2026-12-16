@@ -1,0 +1,88 @@
+# AI gateway deployment (ai-platform ADR-0180–0182). One gateway environment per run, chosen by branch
+# (platform ADR-0017, ADR-0056):
+#   develop             → dev: plan and apply, no approval
+#   main                → prod: plan, then apply after approval on the aigw-prod environment
+#   release/*, hotfix/* → prod: plan only
+#   any other branch    → dev: plan only (also PR build validation, once a branch policy adds it)
+# Stacks: validate → network → platform → gateway-config → llm-backend-onboarding → access contracts;
+# action=destroy runs contracts first and network last (platform ADR-0122, docs/runbook-lab-lifecycle.md).
+# A push to zava-ai-gateway-config runs it too: develop → dev, main → prod.
+trigger:
+  branches:
+    include: [develop, main, release/*, hotfix/*]
+  paths:
+    include: [gateway, pipelines]
+    exclude: [gateway/docs, gateway/validation]
+
+pr: none
+
+parameters:
+  - name: action
+    displayName: Action (destroy runs access contracts first and network last)
+    type: string
+    default: apply
+    values: [apply, destroy]
+  - name: allowProtectedDeletes
+    displayName: Allow deleting protected resources (APIM, Foundry, Cosmos DB, Event Hub, Key Vault, storage, workspaces, identities)
+    type: boolean
+    default: false
+
+resources:
+  repositories:
+    # Shared pipeline templates and scripts, and modules/naming + modules/tags that the stacks call by
+    # relative path. Pinned to main for now; move to refs/tags/pipelines/vX.Y.Z once zava-platform
+    # tags its pipelines (platform ADR-0113).
+    - repository: zava-platform
+      type: git
+      name: zava-platform
+      ref: refs/heads/main
+    # Environment values and access contracts, one branch per environment (gateway-config design §2).
+    - repository: config-develop
+      type: git
+      name: zava-ai-gateway-config
+      ref: refs/heads/develop
+      trigger:
+        branches:
+          include: [develop]
+    - repository: config-main
+      type: git
+      name: zava-ai-gateway-config
+      ref: refs/heads/main
+      trigger:
+        branches:
+          include: [main]
+    # Gateway code for runs that the config repository triggers: Azure Pipelines then runs this file from
+    # the default branch, so the environment's own branch is checked out explicitly (ai-platform ADR-0182).
+    - repository: ai-platform-develop
+      type: git
+      name: zava-ai-platform
+      ref: refs/heads/develop
+    - repository: ai-platform-main
+      type: git
+      name: zava-ai-platform
+      ref: refs/heads/main
+
+pool:
+  name: mdp-devops-eus2-001
+
+stages:
+  - ${{ if or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'), startsWith(variables['Build.SourceBranch'], 'refs/heads/hotfix/')) }}:
+      - template: templates/gateway-environment.yml
+        parameters:
+          environment: prod
+          applyBranch: refs/heads/main
+          configRepository: config-main
+          ${{ if eq(variables['Build.Repository.Name'], 'zava-ai-gateway-config') }}:
+            sourceRepository: ai-platform-main
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+  - ${{ else }}:
+      - template: templates/gateway-environment.yml
+        parameters:
+          environment: dev
+          applyBranch: refs/heads/develop
+          configRepository: config-develop
+          ${{ if eq(variables['Build.Repository.Name'], 'zava-ai-gateway-config') }}:
+            sourceRepository: ai-platform-develop
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}

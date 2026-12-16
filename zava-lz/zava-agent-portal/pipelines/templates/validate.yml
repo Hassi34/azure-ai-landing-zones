@@ -1,0 +1,92 @@
+# Validate job (portal ADR-0116): every check that needs no Azure access. Runs in ci.yml and as the first
+# stage of portal.yml. zava-platform is checked out next to this repository, as on a laptop: infra/
+# calls ../../zava-platform/modules by relative path, and the tool installer and pins come from there.
+jobs:
+  - job: validate
+    displayName: Validate
+    timeoutInMinutes: 45
+    variables:
+      TF_DATA_DIR: $(Agent.TempDirectory)/tfdata
+      TF_PLUGIN_CACHE_DIR: $(Agent.TempDirectory)/terraform-plugin-cache
+      TF_IN_AUTOMATION: "true"
+      REPO: $(Pipeline.Workspace)/s/zava-agent-portal
+    steps:
+      - checkout: self
+        path: s/zava-agent-portal
+        fetchDepth: 0 # gitleaks scans the history
+      - checkout: zava-platform
+        path: s/zava-platform
+
+      - template: pipelines/templates/steps/install-tools.yml@zava-platform
+        parameters:
+          tools: [terraform, tflint, gitleaks, checkov]
+          platformRoot: $(Pipeline.Workspace)/s/zava-platform
+          terraformVersionFile: $(Pipeline.Workspace)/s/zava-agent-portal/.terraform-version
+
+      # --- infrastructure ---------------------------------------------------------------------------
+      - bash: terraform fmt -check -recursive -diff
+        displayName: terraform fmt
+        workingDirectory: $(REPO)/infra
+
+      - bash: |
+          set -euo pipefail
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          terraform init -backend=false -input=false
+          terraform validate
+          tflint --init --config "$(REPO)/.tflint.hcl"
+          tflint --config "$(REPO)/.tflint.hcl" --format compact
+          terraform test
+        displayName: infra validate, tflint, terraform test (mocked)
+        workingDirectory: $(REPO)/infra
+
+      - bash: >-
+          checkov --directory . --framework terraform dockerfile --quiet --compact
+          --skip-path '/tests/' --skip-path 'node_modules' --baseline .checkov.baseline
+        displayName: checkov (against .checkov.baseline)
+        workingDirectory: $(REPO)
+
+      - bash: gitleaks git --redact --no-banner --exit-code 1 --config .gitleaks.toml .
+        displayName: gitleaks
+        workingDirectory: $(REPO)
+
+      # --- backend ----------------------------------------------------------------------------------
+      - task: UsePythonVersion@0
+        displayName: Python 3.13
+        inputs:
+          versionSpec: "3.13"
+
+      - bash: |
+          set -euo pipefail
+          python -m venv "$(Agent.TempDirectory)/venv"
+          . "$(Agent.TempDirectory)/venv/bin/activate"
+          pip install --quiet --disable-pip-version-check --require-hashes -r requirements.txt -r requirements-dev.txt
+          ruff check .
+          ruff format --check .
+          python -m pytest -p no:cacheprovider
+        displayName: backend ruff + pytest
+        workingDirectory: $(REPO)/app/backend
+
+      - bash: |
+          set -euo pipefail
+          python -m venv "$(Agent.TempDirectory)/venv-pipelines"
+          . "$(Agent.TempDirectory)/venv-pipelines/bin/activate"
+          pip install --quiet --disable-pip-version-check --require-hashes -r pipelines/tests/requirements.txt
+          python -m unittest discover -s pipelines/tests
+        displayName: pipeline tests (YAML parses, template references resolve)
+        workingDirectory: $(REPO)
+        env:
+          PLATFORM_ROOT: $(Pipeline.Workspace)/s/zava-platform
+
+      # --- frontend ---------------------------------------------------------------------------------
+      - task: UseNode@1
+        displayName: Node.js 24
+        inputs:
+          version: "24.x"
+
+      - bash: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+        displayName: frontend typecheck + Vitest
+        workingDirectory: $(REPO)/app/frontend

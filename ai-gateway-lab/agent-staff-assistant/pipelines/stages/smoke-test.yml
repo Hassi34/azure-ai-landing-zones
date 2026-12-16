@@ -1,0 +1,88 @@
+# The in-VNet smoke tests of one environment (ADR-023, brief §5.11, aiplz-platform ADR-052): per container agent, start
+# its caj-agent-sta-<code>-test-<env> through Azure Resource Manager, wait (15 minutes at most), print its logs, fail on
+# anything but Succeeded. An agent without an image in this run (no env tag yet) is skipped. With promoteTag, each
+# agent's green run then moves that agent's env-<env> to the digest it tested (brief §5.9), so one agent's failure
+# never promotes another agent's image either way: the stage fails and the next environment waits. Used by
+# agent-staff-assistant-cd and -up through stages/deploy.yml. Stage name: agent_<env>_smoke.
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: agents # the workload's container agents, <name>:<code> (passed by stages/deploy.yml)
+    type: object
+  - name: dependsOn
+    type: object
+    default: []
+  - name: gateStage # skip while the environment is down ("" = no gate)
+    type: string
+    default: ""
+  - name: imageStage # stage whose job `image`, step `image` set images, ref_<name>_<code> and runtimeEnabled; "" = always run
+    type: string
+    default: ""
+  - name: promoteTag # after a green run, point env-<env> at the tested digest (needs imageStage)
+    type: boolean
+    default: false
+  - name: platformAlias
+    type: string
+    default: platform
+    values: [self, platform]
+  - name: condition # extra condition, ANDed
+    type: string
+    default: "true"
+
+stages:
+  - stage: agent_${{ parameters.environment }}_smoke
+    displayName: Smoke test (${{ parameters.environment }})
+    dependsOn:
+      - ${{ each d in parameters.dependsOn }}:
+          - ${{ d }}
+      - ${{ if ne(parameters.gateStage, '') }}:
+          - ${{ parameters.gateStage }}
+      - ${{ if ne(parameters.imageStage, '') }}:
+          - ${{ parameters.imageStage }}
+    # Runs when nothing before it failed, the environment is up and the app has an image (runtime on).
+    ${{ if and(ne(parameters.gateStage, ''), ne(parameters.imageStage, '')) }}:
+      condition: and(not(failed()), not(canceled()), ${{ parameters.condition }}, eq(dependencies.${{ parameters.gateStage }}.outputs['gate.check.isUp'], 'true'), eq(dependencies.${{ parameters.imageStage }}.outputs['image.image.runtimeEnabled'], 'true'))
+    ${{ elseif ne(parameters.gateStage, '') }}:
+      condition: and(not(failed()), not(canceled()), ${{ parameters.condition }}, eq(dependencies.${{ parameters.gateStage }}.outputs['gate.check.isUp'], 'true'))
+    ${{ elseif ne(parameters.imageStage, '') }}:
+      condition: and(not(failed()), not(canceled()), ${{ parameters.condition }}, eq(dependencies.${{ parameters.imageStage }}.outputs['image.image.runtimeEnabled'], 'true'))
+    ${{ else }}:
+      condition: and(not(failed()), not(canceled()), ${{ parameters.condition }})
+    jobs:
+      - ${{ each agent in parameters.agents }}:
+          - template: pipelines/templates/jobs/container-app-job.yml@platform
+            parameters:
+              name: smoke_${{ replace(replace(agent, '-', '_'), ':', '_') }}
+              displayName: Smoke test of ${{ agent }} in ${{ parameters.environment }} (T1, T3-T6, T8, T11, T14 for the staff assistant)
+              environment: ${{ parameters.environment }}
+              workloadCode: sta
+              agent: ${{ agent }}
+              repository: agent-staff-assistant
+              platformAlias: ${{ parameters.platformAlias }}
+              ${{ if ne(parameters.imageStage, '') }}:
+                condition: and(succeeded(), ne(stageDependencies.${{ parameters.imageStage }}.image.outputs['image.ref_${{ replace(replace(agent, '-', '_'), ':', '_') }}'], ''))
+
+          - ${{ if eq(parameters.promoteTag, true) }}:
+              - job: promote_${{ replace(replace(agent, '-', '_'), ':', '_') }}
+                displayName: env-${{ parameters.environment }} of ${{ agent }} = its tested digest
+                dependsOn: smoke_${{ replace(replace(agent, '-', '_'), ':', '_') }}
+                condition: succeeded()
+                timeoutInMinutes: 10
+                variables:
+                  - group: vg-aiplz-common
+                  - group: vg-aiplz-${{ parameters.environment }}
+                  - name: agentImage
+                    value: $[ stageDependencies.${{ parameters.imageStage }}.image.outputs['image.ref_${{ replace(replace(agent, '-', '_'), ':', '_') }}'] ]
+                steps:
+                  - template: pipelines/templates/steps/checkout.yml@platform
+                    parameters:
+                      platformAlias: ${{ parameters.platformAlias }}
+                  - template: pipelines/templates/steps/azure-cli.yml@platform
+                    parameters:
+                      displayName: Move env-${{ parameters.environment }} of ${{ agent }} to $(agentImage)
+                      serviceConnection: sc-agent-staff-assistant-${{ parameters.environment }}-apply
+                      identity: AGENT_STA_APPLY
+                      script: >-
+                        python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/image_tags.py" move
+                        --suffix "$(NAME_SUFFIX)" --image "$(agentImage)" --tag env-${{ parameters.environment }}

@@ -1,0 +1,4 @@
+# Test and lint tools (CI only; not in the container image).
+-c requirements.txt
+pytest==9.2.0
+ruff==0.17.3

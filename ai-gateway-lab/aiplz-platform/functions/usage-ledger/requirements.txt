@@ -1,0 +1,6 @@
+# The usage ledger function's runtime dependencies (Python 3.12 on Flex Consumption), exact pins. scripts/deploy_usage_ledger.py
+# installs them into .python_packages for linux x86_64 before the deployment. azure-functions stays on 1.x: 2.x needs
+# Python 3.13.
+azure-functions==1.26.0
+azure-identity==1.27.0
+azure-monitor-ingestion==1.1.0

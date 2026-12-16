@@ -1,0 +1,45 @@
+# Gate stage (ADR-029): one small job per environment; the environment's plan stages read
+#   dependencies.<stageName>.outputs['gate.check.isUp']
+# and are skipped, before any approval is requested, when it is false. A gate skipped by its `condition` sets no
+# output, so everything behind it is skipped too.
+parameters:
+  - name: stageName
+    type: string
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: repository
+    type: string # aiplz-platform, aiplz-gateway-config or agent-<name> (checked in steps/checkout.yml)
+  - name: identity
+    type: string # PLATFORM, GWCFG or AGENT_<CODE> (checked in steps/azure-cli.yml)
+  - name: role
+    type: string
+    default: plan
+    values: [plan, apply]
+  - name: force
+    type: boolean
+    default: false
+  - name: platformAlias
+    type: string
+    values: [self, platform]
+  - name: dependsOn # runs after these even when they were skipped (a down environment), not after a failure
+    type: object
+    default: []
+  - name: condition # extra runtime condition, ANDed (an agent's -up: which pipeline resource triggered the run)
+    type: string
+    default: "true"
+
+stages:
+  - stage: ${{ parameters.stageName }}
+    displayName: Is ${{ parameters.environment }} up?
+    dependsOn: ${{ parameters.dependsOn }}
+    condition: and(not(failed()), not(canceled()), ${{ parameters.condition }})
+    jobs:
+      - template: ../jobs/env-gate.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          repository: ${{ parameters.repository }}
+          identity: ${{ parameters.identity }}
+          role: ${{ parameters.role }}
+          force: ${{ parameters.force }}
+          platformAlias: ${{ parameters.platformAlias }}

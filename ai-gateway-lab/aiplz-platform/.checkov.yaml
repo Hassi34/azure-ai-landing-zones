@@ -1,0 +1,17 @@
+# Checkov: the same scan locally (make checkov) and in CI (pipelines: jobs/validate.yml).
+# Accepted lab compromises are skipped INLINE on the resource, never here:
+#   #checkov:skip=<check id>:<reason naming the ADR or the lab compromise>
+# so every exception sits next to the code it excuses and shows in review.
+framework:
+  - terraform
+  - secrets
+directory:
+  - modules
+  - stacks
+  - bootstrap
+skip-path:
+  - \.terraform
+download-external-modules: false
+compact: true
+quiet: true
+soft-fail: false

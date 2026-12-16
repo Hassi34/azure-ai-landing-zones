@@ -1,0 +1,13 @@
+# Example only (not deployed: pipelines read onboarding/<env>/landing-zones/*.yaml). One agent workload's landing zone
+# (aiplz-platform ADR-052): copy it to onboarding/dev/landing-zones/<landing_zone>.yaml and replace the all-zero
+# placeholder; CI refuses it in onboarding/dev and onboarding/prod. One file per landing zone, however many agents run
+# in it: its state peers the VNet with the hub, links it to privatelink.azure-api.net and privatelink.vaultcore.azure.net
+# and writes its Key Vault's record there (ADR-053), once. Each agent then gets its own file, onboarding/<env>/<app>.yaml,
+# which names this landing zone.
+#   vnet_id: the workload infra's Terraform output vnet_id (its landing_zone_attachment output holds this whole file).
+landing_zone: sta              # = file name; the workload code (aiplz-platform bootstrap agent_workloads key)
+env: dev
+owner_group: grp-agent-sta-devs   # the workload's one owner: every agent file naming sta repeats it
+data_boundary: non-phi         # phi (its agents handle highly_confidential data) | non-phi (everything else)
+network:
+  vnet_id: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-agent-sta-dev-eus2/providers/Microsoft.Network/virtualNetworks/vnet-agent-sta-dev-eus2

@@ -1,0 +1,120 @@
+# Validate job for zava-ai-platform (ai-platform ADR-0183): the gateway's own checks (its Taskfile's
+# `lint`, `test` and `check-config`), the agent landing zone tests, checkov against the repository-root
+# baseline (ai-platform ADR-0184) and gitleaks. Built from the shared install step; no Azure access.
+# The three repositories are checked out side by side, as on a laptop: the stacks and the agent landing
+# zone call zava-platform/modules by relative path, and check-config.sh reads the config repository.
+parameters:
+  - name: sourceRepository # self, or ai-platform-<branch> when the config repository triggered the run
+    type: string
+    default: self
+  - name: configRepository # config-develop | config-main
+    type: string
+  - name: configEnvironments # environments whose committed values check-config.sh plans
+    type: object
+    default: [dev, prod]
+  - name: agentLandingZone # also test agent-landing-zone and its ska example
+    type: boolean
+    default: true
+
+jobs:
+  - job: validate
+    displayName: Validate
+    timeoutInMinutes: 90
+    variables:
+      # No TF_DATA_DIR: check-config.sh reuses each stack's .terraform from the test step. checkov skips
+      # .terraform folders and runs before them; the agent's work folder is discarded after the job.
+      TF_PLUGIN_CACHE_DIR: $(Agent.TempDirectory)/terraform-plugin-cache
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - checkout: ${{ parameters.sourceRepository }}
+        path: s/zava-ai-platform
+        fetchDepth: 0 # gitleaks scans the history
+      - checkout: zava-platform
+        path: s/zava-platform
+      - checkout: ${{ parameters.configRepository }}
+        path: s/zava-ai-gateway-config
+
+      - template: pipelines/templates/steps/install-tools.yml@zava-platform
+        parameters:
+          tools: [terraform, tflint, gitleaks, checkov]
+          platformRoot: $(Pipeline.Workspace)/s/zava-platform
+          terraformVersionFile: $(Pipeline.Workspace)/s/zava-ai-platform/gateway/.terraform-version
+
+      - bash: terraform fmt -check -recursive -diff
+        displayName: terraform fmt
+        workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform
+
+      - bash: |
+          set -euo pipefail
+          for c in check-common-vars check-module-depth check-avm-versions check-no-remote-state check-policy-assets; do
+            bash "scripts/ci/$c.sh"
+          done
+        displayName: gateway repository rules (scripts/ci)
+        workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform/gateway
+
+      - bash: |
+          set -euo pipefail
+          config="$PWD/.tflint.hcl"
+          tflint --init --config "$config"
+          fail=0
+          for d in $(bash scripts/ci/tf-dirs.sh); do
+            tflint --chdir="$d" --config="$config" --format compact || fail=1
+          done
+          exit $fail
+        displayName: gateway tflint
+        workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform/gateway
+
+      - bash: >-
+          checkov --directory . --framework terraform --quiet --compact
+          --skip-path '/tests/' --baseline .checkov.baseline
+        displayName: checkov (against .checkov.baseline)
+        workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform
+
+      - bash: gitleaks git --redact --no-banner --exit-code 1 --config .gitleaks.toml .
+        displayName: gitleaks
+        workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform
+
+      - bash: |
+          set -euo pipefail
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          fail=0
+          for d in modules/*/ stacks/*/; do
+            d="${d%/}"
+            # tests/examples.tftest.hcl needs the config repository's var files: check-config.sh runs it.
+            filter=""; [ -f "$d/tests/unit.tftest.hcl" ] && filter="-filter=tests/unit.tftest.hcl"
+            echo "##[group]$d"
+            if terraform -chdir="$d" init -backend=false -input=false >/dev/null && terraform -chdir="$d" test $filter; then
+              echo "##[endgroup]"
+            else
+              echo "##[endgroup]"
+              echo "##vso[task.logissue type=error]terraform test failed in gateway/$d"
+              fail=1
+            fi
+          done
+          exit $fail
+        displayName: gateway terraform test (every module and stack, unit tests)
+        workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform/gateway
+
+      - bash: bash scripts/ci/check-config.sh ${{ join(' ', parameters.configEnvironments) }}
+        displayName: gateway check-config (${{ join(', ', parameters.configEnvironments) }})
+        workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform/gateway
+        env:
+          CONFIG_DIR: $(Pipeline.Workspace)/s/zava-ai-gateway-config
+
+      - ${{ if eq(parameters.agentLandingZone, true) }}:
+          - bash: |
+              set -euo pipefail
+              mkdir -p "$TF_PLUGIN_CACHE_DIR"
+              for d in agent-landing-zone agent-landing-zone/examples/ska; do
+                echo "##[group]$d"
+                terraform -chdir="$d" init -backend=false -input=false >/dev/null
+                terraform -chdir="$d" validate
+                terraform -chdir="$d" test
+                echo "##[endgroup]"
+              done
+            displayName: agent-landing-zone validate + test (module, examples/ska)
+            workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform
+
+      - bash: python3 -m unittest discover -s pipelines/tests
+        displayName: Pipeline script tests
+        workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform

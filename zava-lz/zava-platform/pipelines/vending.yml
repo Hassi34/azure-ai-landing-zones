@@ -1,0 +1,52 @@
+# Subscription vending (platform ADR-0250): one root, one state per vending environment.
+#   canary: sub-canary — develop applies it, no approval.
+#   prod:   the landing zones in environments/prod/landing-zones — main applies after approval.
+trigger:
+  branches:
+    include: [develop, main]
+  paths:
+    include:
+      - vending
+      - modules
+      - pipelines
+
+pr: none
+
+parameters:
+  - name: allowProtectedDeletes
+    displayName: Allow deleting protected resources (subscription aliases, spokes, state, identities)
+    type: boolean
+    default: false
+
+pool:
+  name: mdp-devops-eus2-001
+
+stages:
+  - stage: validate
+    displayName: Validate
+    jobs:
+      - template: templates/jobs/validate.yml
+        parameters:
+          roots: [vending, vending/modules/landing-zone, modules/budget, modules/subnet-baseline]
+
+  - template: templates/stages/terraform-layer.yml
+    parameters:
+      layer: vending
+      environment: canary
+      stack: vending
+      workingDirectory: vending
+      varFiles: [environments/canary/vending.tfvars]
+      applyBranch: refs/heads/develop
+      allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+      dependsOn: [validate]
+
+  - template: templates/stages/terraform-layer.yml
+    parameters:
+      layer: vending
+      environment: prod
+      stack: vending
+      workingDirectory: vending
+      varFiles: [environments/prod/vending.tfvars]
+      applyBranch: refs/heads/main
+      allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+      dependsOn: [validate]

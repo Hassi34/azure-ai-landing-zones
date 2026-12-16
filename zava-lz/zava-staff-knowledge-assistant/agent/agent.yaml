@@ -1,0 +1,54 @@
+# Staff knowledge assistant — Foundry prompt agent (ska ADR-0103, ADR-0104, ADR-0105).
+# Deployed by agent/deploy.py (azure-ai-projects) into proj-ska-assistant-<env>-eus2-001. Infrastructure
+# values (project endpoint, model prefix, AI Search connection) come from infra's release_settings output.
+
+name: ska-staff-knowledge-assistant
+description: Answers Zava General Hospital staff questions from synthetic policies, SOPs and formulary documents, with citations.
+
+# The model is reached only through the landing zone's gateway connection: <model_prefix><model>, e.g.
+# ai-gateway/gpt-5-nano (ai-platform ADR-0029, ADR-0154). Contract ska-assistant allows gpt-5-nano only.
+model: gpt-5-nano
+instructions_file: instructions.md
+
+# Knowledge tools: the Azure AI Search tool over the template's project connection (Entra auth). No web
+# grounding, no code interpreter, no file search, no MCP tools (Corp-PHI, ai-platform ADR-0024).
+knowledge:
+  - key: blob
+    index: ska-knowledge
+    query_type: vector_semantic_hybrid
+    top_k: 5
+  # Added only when knowledge/settings.json has sharepoint.enabled (ska ADR-0109).
+  - key: sharepoint
+    index: ska-sharepoint
+    query_type: vector_semantic_hybrid
+    top_k: 3
+    requires_sharepoint: true
+
+# Published endpoint: every request goes to the version this run creates; Responses for the evaluation and
+# the portal backend, A2A for the gateway (design §4). Authorisation stays Entra (project RBAC).
+endpoint:
+  protocols: [responses, a2a]
+
+agent_card:
+  version: "1.0.0"
+  description: Staff knowledge assistant for policies, SOPs and the formulary of the fictional Zava General Hospital. Answers with citations; no clinical advice.
+  skills:
+    - id: policy-lookup
+      name: Policy and SOP lookup
+      description: Finds what a hospital policy or standard operating procedure says and cites it.
+      tags: [policy, sop, knowledge]
+      examples:
+        - How long should I rub alcohol hand rub on my hands?
+        - What do I do if I lose my ID badge?
+    - id: formulary-lookup
+      name: Formulary status and restrictions
+      description: Says whether a medicine is on the formulary and what restrictions or approvals apply. Gives no doses.
+      tags: [formulary, pharmacy]
+      examples:
+        - Is intravenous acetaminophen restricted?
+        - Which antibiotics need Infectious Diseases approval before the first dose?
+
+metadata:
+  data_classification: PHI
+  owner: App-ska-Owners
+  application: staff-knowledge-assistant

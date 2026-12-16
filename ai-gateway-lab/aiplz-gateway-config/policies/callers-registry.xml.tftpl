@@ -1,0 +1,8 @@
+%{ if length(apps) == 0 ~}
+<!-- Caller registry (aiplz-callers): no app is onboarded in this environment, so every caller gets 403 caller_not_onboarded. -->
+%{ else ~}
+<!-- Caller registry (aiplz-callers): one fragment per onboarding/<env>/<app>.yaml, each owned by its own stacks/onboarding state. -->
+%{ for app in apps ~}
+<include-fragment fragment-id="app-${app}" />
+%{ endfor ~}
+%{ endif ~}

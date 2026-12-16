@@ -1,0 +1,3 @@
+# Pipeline tests only (portal ADR-0116):
+#   uv pip compile requirements.in --python-version 3.13 --generate-hashes --exclude-newer <date> -o requirements.txt
+pyyaml==6.0.3

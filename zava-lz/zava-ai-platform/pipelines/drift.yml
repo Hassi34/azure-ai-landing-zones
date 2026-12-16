@@ -1,0 +1,85 @@
+# Nightly drift check of the AI gateway (ai-platform ADR-0185, platform ADR-0119): plans every stack and
+# every access contract of dev and prod with the plan identity; on drift creates or comments on the Azure
+# Boards issue "Drift: aigw-<env>/<stack>". States with no resources (torn down, platform ADR-0122) are
+# skipped. Each environment is checked with its own branch of the code and of the values.
+trigger: none
+pr: none
+
+schedules:
+  - cron: "30 5 * * *" # 05:30 UTC, after the platform layers' drift run
+    displayName: Nightly gateway drift check
+    branches:
+      include: [main]
+    always: true
+
+parameters:
+  - name: environments
+    type: object
+    default:
+      - { environment: dev, code: ai-platform-develop, config: config-develop }
+      - { environment: prod, code: ai-platform-main, config: config-main }
+
+resources:
+  repositories:
+    # Shared install step, scripts and modules/{naming,tags}. Pinned to main for now; move to
+    # refs/tags/pipelines/vX.Y.Z once zava-platform tags its pipelines (platform ADR-0113).
+    - repository: zava-platform
+      type: git
+      name: zava-platform
+      ref: refs/heads/main
+    - repository: ai-platform-develop
+      type: git
+      name: zava-ai-platform
+      ref: refs/heads/develop
+    - repository: ai-platform-main
+      type: git
+      name: zava-ai-platform
+      ref: refs/heads/main
+    - repository: config-develop
+      type: git
+      name: zava-ai-gateway-config
+      ref: refs/heads/develop
+    - repository: config-main
+      type: git
+      name: zava-ai-gateway-config
+      ref: refs/heads/main
+
+pool:
+  name: mdp-devops-eus2-001
+
+jobs:
+  - ${{ each e in parameters.environments }}:
+      - job: drift_aigw_${{ e.environment }}
+        displayName: Drift aigw-${{ e.environment }}
+        variables:
+          - group: vg-aigw-${{ e.environment }}
+          - name: TF_DATA_DIR
+            value: $(Agent.TempDirectory)/tfdata
+          - name: TF_PLUGIN_CACHE_DIR
+            value: $(Agent.TempDirectory)/terraform-plugin-cache
+        steps:
+          - checkout: ${{ e.code }}
+            path: s/zava-ai-platform
+          - checkout: zava-platform
+            path: s/zava-platform
+          - checkout: ${{ e.config }}
+            path: s/zava-ai-gateway-config
+
+          - template: pipelines/templates/steps/install-tools.yml@zava-platform
+            parameters:
+              tools: [terraform]
+              platformRoot: $(Pipeline.Workspace)/s/zava-platform
+              terraformVersionFile: $(Pipeline.Workspace)/s/zava-ai-platform/gateway/.terraform-version
+
+          - template: pipelines/templates/steps/terraform.yml@zava-platform
+            parameters:
+              displayName: terraform plan (every stack and contract)
+              workingDirectory: $(Pipeline.Workspace)/s/zava-ai-platform/gateway
+              role: plan
+              env:
+                TF_VAR_subscription_id: $(ARM_SUBSCRIPTION_ID)
+              script: >-
+                mkdir -p "$TF_PLUGIN_CACHE_DIR" &&
+                bash "$(Pipeline.Workspace)/s/zava-ai-platform/pipelines/scripts/drift.sh" ${{ e.environment }}
+                "$(Pipeline.Workspace)/s/zava-ai-gateway-config/${{ e.environment }}"
+                "$(Pipeline.Workspace)/s/zava-platform"

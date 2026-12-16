@@ -1,0 +1,15 @@
+<fragment>
+    <!--
+        aiplz-token-metrics (policy 7, guide page 05): prompt, completion and total tokens per app, model, env and
+        entrance (private /openai or the Foundry entrance, ADR-050) as App Insights custom metrics (showback, test T7).
+        Four custom dimensions (the policy allows five). The samples reach App Insights only because each API's
+        applicationinsights diagnostic has metrics enabled (stacks/apis) and App Insights keeps custom metric dimensions
+        (aiplz-platform monitoring stack). Counts only: no message content.
+    -->
+    <llm-emit-token-metric namespace="aiplz">
+        <dimension name="app" value="@(context.Variables.GetValueOrDefault<string>("caller-app", "unknown"))" />
+        <dimension name="model" value="@(context.Request.MatchedParameters.GetValueOrDefault("deployment-id", "unknown"))" />
+        <dimension name="env" value="{{aiplz-env}}" />
+        <dimension name="entrance" value="@(context.Variables.GetValueOrDefault<string>("aiplz-entrance", "private"))" />
+    </llm-emit-token-metric>
+</fragment>

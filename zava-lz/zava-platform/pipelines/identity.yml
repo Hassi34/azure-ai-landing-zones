@@ -1,0 +1,42 @@
+# Identity layer (Entra groups and app registrations). Identity has only a prod environment
+# (platform ADR-0093): PRs and develop plan; main applies after approval (platform ADR-0116).
+# identity/assignments is run locally by an administrator, not here (platform ADR-0112).
+trigger:
+  branches:
+    include: [develop, main]
+  paths:
+    include:
+      - identity
+      - pipelines
+    exclude:
+      - identity/assignments
+
+pr: none
+
+parameters:
+  - name: allowProtectedDeletes
+    displayName: Allow deleting protected resources (groups, apps)
+    type: boolean
+    default: false
+
+pool:
+  name: mdp-devops-eus2-001
+
+stages:
+  - stage: validate
+    displayName: Validate
+    jobs:
+      - template: templates/jobs/validate.yml
+        parameters:
+          roots: [identity]
+
+  - template: templates/stages/terraform-layer.yml
+    parameters:
+      layer: identity
+      environment: prod
+      stack: identity
+      workingDirectory: identity
+      varFiles: [environments/prod/identity.tfvars]
+      applyBranch: refs/heads/main
+      allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+      dependsOn: [validate]

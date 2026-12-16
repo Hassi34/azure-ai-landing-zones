@@ -1,0 +1,48 @@
+# Staff knowledge assistant — prod (Corp-PHI; ska ADR-0004)
+# Schema: ../../../README.md#definition-files (platform ADR-0251). Values: platform ADR-0019, ADR-0078,
+# ADR-0120 (subscriptions and budgets), ADR-0021 (tags), ADR-0063 (criticality), ADR-0082 (/22 spokes).
+
+name: ska-prod
+workload: ska
+repository: zava-staff-knowledge-assistant
+
+subscription:
+  # TODO(owner): the real subscription ID, once it is confirmed which subscription plays this role.
+  # Plans stop while a placeholder (00000000-0000-0000-0000-…) is set.
+  id: "00000000-0000-0000-0000-000000000005"
+  display_name: sub-ska-prod
+  management_group_id: zava-corp-phi
+
+tags:
+  owner: App-ska-Owners
+  cost_center: clinical-apps
+  application: staff-knowledge-assistant
+  data_classification: PHI # required by the corp-phi archetype (platform ADR-0076)
+  criticality: Tier1
+
+budget:
+  amount: 75
+
+resource_providers:
+  - Microsoft.App
+  - Microsoft.AppConfiguration
+  - Microsoft.CognitiveServices
+  - Microsoft.ContainerRegistry
+  - Microsoft.DBforPostgreSQL
+  - Microsoft.DocumentDB
+  - Microsoft.DurableTask
+  - Microsoft.Search
+
+# Rights outside this subscription (platform ADR-0123): App Insights joins the hub AMPLS and links to the
+# gateway's AI trace workspace of the same environment (ai-platform ADR-0151, ADR-0158).
+access:
+  hub_ampls: true
+  trace_workspace: aigw
+
+environments:
+  prod:
+    spoke:
+      ip_pool: prod
+    role_assignments:
+      - group: App-ska-Owners
+        role: Reader # prod changes go through the pipeline; developers get no prod access to PHI

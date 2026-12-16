@@ -1,0 +1,29 @@
+# Settings for the pipeline scripts in this folder (ruff, pytest). Not a package: the scripts run as
+# `python3 scripts/<name>.py` on Microsoft-hosted agents with the standard library only.
+[tool.ruff]
+target-version = "py312"
+line-length = 140
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "S", "N", "SIM", "C4", "PTH", "RUF", "PT"]
+ignore = [
+  "S603", # subprocess with a list of arguments: the scripts exist to run az, terraform, git and docker
+  "S607", # those tools are found on PATH on purpose (hosted agents, AzureCLI@2)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+  "pipeline_lib", "lab_state", "terraform_stack", "container_app_job", "image_tags", "list_orphan_states",
+  "t2_public_refused", "t7_showback", "t9_gateway_public_access", "t10_policy_denies", "t11_pii_logs", "t12_foundry_agent",
+  "check_pipelines", "t13_usage_events", "deploy_usage_ledger",
+]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["."]
+# OneDrive holds the repositories: no .pytest_cache next to the code.
+addopts = ["-ra", "--strict-markers", "--strict-config", "-p", "no:cacheprovider"]

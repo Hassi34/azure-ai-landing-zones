@@ -1,0 +1,8 @@
+# Test fixture: a landing-zone file next to the agent files. Not an app: the registry reads onboarding/<env>/*.yaml
+# only, never landing-zones/ (ADR-052), so the golden api-policy-two-apps.xml is unchanged.
+landing_zone: sta
+env: dev
+owner_group: grp-agent-sta-devs
+data_boundary: non-phi
+network:
+  vnet_id: /subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-agent-sta-dev-eus2/providers/Microsoft.Network/virtualNetworks/vnet-agent-sta-dev-eus2

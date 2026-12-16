@@ -1,0 +1,64 @@
+# Start the in-VNet smoke-test job of one container agent of a workload through Azure Resource Manager, wait for it
+# (15 minutes at most), print its logs and fail unless it succeeded (ADR-023, brief §5.11). The hosted agent cannot
+# reach the private gateway; the job, inside the landing zone's VNet, can. The job and its resource group come from the
+# workload root's outputs (agents[<agent>].test_job_name and runtime_active, resource_group_name) in its state; the
+# landing zone's attachment values and the agent's onboarding values are printed for the onboarding pull request.
+# A workload with several container agents runs this job template once per agent (ADR-052).
+parameters:
+  - name: name # job name in this stage
+    type: string
+    default: smoke
+  - name: displayName
+    type: string
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: workloadCode # the workload and its landing zone (its Log Analytics workspace log-agent-<code>-<env>-<region>)
+    type: string
+  - name: agent # the container agent whose smoke-test job runs, <name>:<code> (its name is a key of the agents output)
+    type: string
+  - name: stateContainer # the workload root's state; "" = tfstate-agent-<workloadCode>
+    type: string
+    default: ""
+  - name: stateKey # "" = <env>/infra.tfstate
+    type: string
+    default: ""
+  - name: repository # owner of the job, agent-<name>: its apply identity starts it (Contributor on the landing zone RG)
+    type: string
+  - name: identity # its variable-group prefix; "" = AGENT_<WORKLOADCODE>
+    type: string
+    default: ""
+  - name: platformAlias
+    type: string
+    values: [self, platform]
+  - name: timeoutMinutes
+    type: number
+    default: 15
+  - name: condition # e.g. run only when the agent has an image in this run
+    type: string
+    default: succeeded()
+
+jobs:
+  - job: ${{ parameters.name }}
+    displayName: ${{ parameters.displayName }}
+    condition: ${{ parameters.condition }}
+    timeoutInMinutes: 30
+    variables:
+      - group: vg-aiplz-common
+      - group: vg-aiplz-${{ parameters.environment }}
+    steps:
+      - template: ../steps/checkout.yml
+        parameters:
+          platformAlias: ${{ parameters.platformAlias }}
+      - template: ../steps/azure-cli.yml
+        parameters:
+          displayName: Run the smoke-test job and wait
+          serviceConnection: sc-${{ parameters.repository }}-${{ parameters.environment }}-apply
+          identity: ${{ coalesce(parameters.identity, format('AGENT_{0}', upper(parameters.workloadCode))) }}_APPLY
+          script: >-
+            python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/container_app_job.py"
+            --agent-environment ${{ parameters.environment }} --workload-code ${{ parameters.workloadCode }}
+            --agent ${{ parameters.agent }}
+            --location "$(LOCATION)" --timeout-minutes ${{ parameters.timeoutMinutes }}
+            --state-account "$(STATE_STORAGE_ACCOUNT)" --state-container "${{ coalesce(parameters.stateContainer, format('tfstate-agent-{0}', parameters.workloadCode)) }}"
+            --state-key "${{ coalesce(parameters.stateKey, format('{0}/infra.tfstate', parameters.environment)) }}"

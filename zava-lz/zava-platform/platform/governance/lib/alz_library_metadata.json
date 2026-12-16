@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Azure/Azure-Landing-Zones-Library/main/schemas/library_metadata.json",
+  "name": "zava",
+  "display_name": "Zava platform library",
+  "description": "Zava overrides on top of the ALZ Library: management group architectures (production and canary), ai-platform and corp-phi archetypes, healthcare tag, DNS, Bing and Defender for AI policies (platform ADR-0028, ADR-0076).",
+  "dependencies": [
+    {
+      "path": "platform/alz",
+      "ref": "2026.11.0"
+    }
+  ]
+}

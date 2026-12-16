@@ -1,0 +1,26 @@
+# Tool configuration only: the backend is deployed as a container image, not as a package
+# (portal ADR-0118). Dependencies: requirements.in → requirements.txt, requirements-dev.in → requirements-dev.txt.
+[project]
+name = "portal-api"
+version = "1.0.0"
+requires-python = ">=3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+filterwarnings = [
+  "error::DeprecationWarning:portal_api.*",
+  # starlette.testclient still runs on httpx; tests only.
+  "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
+
+[tool.ruff]
+line-length = 140
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]
+ignore = ["S101"] # assert is used for type narrowing and in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106"] # fake tokens and keys

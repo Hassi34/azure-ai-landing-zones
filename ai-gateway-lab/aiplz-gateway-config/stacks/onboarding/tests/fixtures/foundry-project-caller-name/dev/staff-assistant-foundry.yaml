@@ -1,0 +1,19 @@
+# Test fixture: a Foundry project whose caller is not its project (refused, ADR-053): the one caller must be
+# proj-agent-<landing zone>-<agent code>-<env>, the project whose connection gets the key.
+app: staff-assistant-foundry
+kind: foundry-project
+landing_zone: sta
+env: dev
+owner_group: grp-agent-sta-devs
+data_origin: synthetic
+callers:
+  - name: id-agent-sta-fdry-dev-eus2
+    object_id: 55555555-5555-4555-8555-555555555555
+models: [gpt-5-mini]
+limits:
+  tokens_per_minute: 5000
+  tokens_per_month: 500000
+content_safety:
+  prompt_shields: true
+data_protection:
+  data_classification: confidential

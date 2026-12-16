@@ -1,0 +1,74 @@
+{
+    "failed_checks": [
+        {
+            "file": "/../zava-platform/modules/subnet-baseline/main.tf",
+            "findings": [
+                {
+                    "resource": "module.subnet_container_apps.network_security_group",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.subnet_container_apps.subnet",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.subnet_private_endpoints.network_security_group",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                },
+                {
+                    "resource": "module.subnet_private_endpoints.subnet",
+                    "check_ids": [
+                        "CKV_TF_1"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/app/backend/Dockerfile",
+            "findings": [
+                {
+                    "resource": "/app/backend/Dockerfile.",
+                    "check_ids": [
+                        "CKV_DOCKER_2"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/infra/main.data.tf",
+            "findings": [
+                {
+                    "resource": "azurerm_cosmosdb_account.this",
+                    "check_ids": [
+                        "CKV_AZURE_100",
+                        "CKV_AZURE_140"
+                    ]
+                }
+            ]
+        },
+        {
+            "file": "/infra/main.registry.tf",
+            "findings": [
+                {
+                    "resource": "azurerm_container_registry.this",
+                    "check_ids": [
+                        "CKV_AZURE_139",
+                        "CKV_AZURE_163",
+                        "CKV_AZURE_164",
+                        "CKV_AZURE_165",
+                        "CKV_AZURE_166",
+                        "CKV_AZURE_167",
+                        "CKV_AZURE_233",
+                        "CKV_AZURE_237"
+                    ]
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,154 @@
+{
+  "name": "AIC-Deploy-Private-DNS-AI",
+  "type": "Microsoft.Authorization/policySetDefinitions",
+  "properties": {
+    "policyType": "Custom",
+    "displayName": "Configure private DNS for Foundry, APIM, Container Apps, Durable Task Scheduler and PostgreSQL",
+    "description": "Private DNS zone groups for the endpoints the ALZ Deploy-Private-DNS-Zones set misses (platform ADR-0073).",
+    "metadata": {
+      "category": "Networking",
+      "source": "zava-platform/platform/governance",
+      "version": "1.0.0"
+    },
+    "parameters": {
+      "dnsZoneSubscriptionId": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Subscription of the central private DNS zones"
+        }
+      },
+      "dnsZoneResourceGroupName": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Resource group of the central private DNS zones"
+        }
+      },
+      "dnsZoneRegion": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Region of the private endpoints",
+          "strongType": "location"
+        }
+      },
+      "effect": {
+        "type": "String",
+        "allowedValues": [
+          "DeployIfNotExists",
+          "Disabled"
+        ],
+        "defaultValue": "DeployIfNotExists",
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy."
+        }
+      }
+    },
+    "policyDefinitions": [
+      {
+        "policyDefinitionReferenceId": "DINE-Private-DNS-Foundry",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Deploy-Private-DNS-Foundry",
+        "parameters": {
+          "cognitiveServicesPrivateDnsZoneId": {
+            "value": "[concat('/subscriptions/', parameters('dnsZoneSubscriptionId'), '/resourceGroups/', parameters('dnsZoneResourceGroupName'), '/providers/Microsoft.Network/privateDnsZones/privatelink.cognitiveservices.azure.com')]"
+          },
+          "openAiPrivateDnsZoneId": {
+            "value": "[concat('/subscriptions/', parameters('dnsZoneSubscriptionId'), '/resourceGroups/', parameters('dnsZoneResourceGroupName'), '/providers/Microsoft.Network/privateDnsZones/privatelink.openai.azure.com')]"
+          },
+          "aiServicesPrivateDnsZoneId": {
+            "value": "[concat('/subscriptions/', parameters('dnsZoneSubscriptionId'), '/resourceGroups/', parameters('dnsZoneResourceGroupName'), '/providers/Microsoft.Network/privateDnsZones/privatelink.services.ai.azure.com')]"
+          },
+          "location": {
+            "value": "[parameters('dnsZoneRegion')]"
+          },
+          "effect": {
+            "value": "[parameters('effect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "DINE-Private-DNS-APIM",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/Deploy-Private-DNS-Generic",
+        "parameters": {
+          "privateDnsZoneId": {
+            "value": "[concat('/subscriptions/', parameters('dnsZoneSubscriptionId'), '/resourceGroups/', parameters('dnsZoneResourceGroupName'), '/providers/Microsoft.Network/privateDnsZones/privatelink.azure-api.net')]"
+          },
+          "resourceType": {
+            "value": "Microsoft.ApiManagement/service"
+          },
+          "groupId": {
+            "value": "Gateway"
+          },
+          "location": {
+            "value": "[parameters('dnsZoneRegion')]"
+          },
+          "effect": {
+            "value": "[parameters('effect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "DINE-Private-DNS-ContainerApps",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/Deploy-Private-DNS-Generic",
+        "parameters": {
+          "privateDnsZoneId": {
+            "value": "[concat('/subscriptions/', parameters('dnsZoneSubscriptionId'), '/resourceGroups/', parameters('dnsZoneResourceGroupName'), '/providers/Microsoft.Network/privateDnsZones/privatelink.', parameters('dnsZoneRegion'), '.azurecontainerapps.io')]"
+          },
+          "resourceType": {
+            "value": "Microsoft.App/managedEnvironments"
+          },
+          "groupId": {
+            "value": "managedEnvironments"
+          },
+          "location": {
+            "value": "[parameters('dnsZoneRegion')]"
+          },
+          "effect": {
+            "value": "[parameters('effect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "DINE-Private-DNS-DurableTask",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/Deploy-Private-DNS-Generic",
+        "parameters": {
+          "privateDnsZoneId": {
+            "value": "[concat('/subscriptions/', parameters('dnsZoneSubscriptionId'), '/resourceGroups/', parameters('dnsZoneResourceGroupName'), '/providers/Microsoft.Network/privateDnsZones/privatelink.durabletask.io')]"
+          },
+          "resourceType": {
+            "value": "Microsoft.DurableTask/schedulers"
+          },
+          "groupId": {
+            "value": "scheduler"
+          },
+          "location": {
+            "value": "[parameters('dnsZoneRegion')]"
+          },
+          "effect": {
+            "value": "[parameters('effect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "DINE-Private-DNS-PostgreSQL",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/Deploy-Private-DNS-Generic",
+        "parameters": {
+          "privateDnsZoneId": {
+            "value": "[concat('/subscriptions/', parameters('dnsZoneSubscriptionId'), '/resourceGroups/', parameters('dnsZoneResourceGroupName'), '/providers/Microsoft.Network/privateDnsZones/privatelink.postgres.database.azure.com')]"
+          },
+          "resourceType": {
+            "value": "Microsoft.DBforPostgreSQL/flexibleServers"
+          },
+          "groupId": {
+            "value": "postgresqlServer"
+          },
+          "location": {
+            "value": "[parameters('dnsZoneRegion')]"
+          },
+          "effect": {
+            "value": "[parameters('effect')]"
+          }
+        }
+      }
+    ]
+  }
+}

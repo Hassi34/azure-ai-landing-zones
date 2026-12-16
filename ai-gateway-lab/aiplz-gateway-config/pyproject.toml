@@ -1,0 +1,17 @@
+# Python tooling for scripts/ (no package is built). Dependencies are pinned in requirements-dev.txt.
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = [".terraform"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test data carries full ARM IDs and pipeline log lines.
+"scripts/tests/*" = ["S101", "E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["scripts/tests"]
+pythonpath = ["scripts", "scripts/tests"]
+addopts = "-q"

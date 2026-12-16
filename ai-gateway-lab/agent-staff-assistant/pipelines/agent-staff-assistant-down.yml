@@ -1,0 +1,73 @@
+# agent-staff-assistant-down (ADR-047, ADR-028, ADR-029, ADR-025): turn the staff assistant's runtime off, nightly at
+# 01:30 UTC for both environments — before lab-down takes the gateway away at 02:00 — or by hand. Per environment:
+#   gate (an environment that is already down is skipped in about a minute, unless `force`) → runtime_enabled=false
+#   (Container Apps environment, app and smoke job removed; VNet, identities and workspace stay, so the onboarding
+#   file in aiplz-gateway-config stays valid and the next lab-up re-attaches the app).
+# Plain jobs with the apply connections (no environment): nothing waits for an approval. The prod apply connection
+# works only for runs of main (branch control, bootstrap).
+trigger: none
+pr: none
+
+schedules:
+  - cron: "30 1 * * *"
+    displayName: Nightly runtime off (both environments), before lab-down
+    branches:
+      include: [main]
+    always: true # run even when main has not changed (otherwise Azure DevOps skips the schedule)
+
+parameters:
+  - name: environment
+    displayName: Environment
+    type: string
+    default: both
+    values: [both, dev, prod]
+  - name: force
+    displayName: Turn the runtime off even if lab-state says down
+    type: boolean
+    default: false
+
+resources:
+  repositories:
+    - repository: platform
+      type: git
+      name: ai-platform/aiplz-platform
+      ref: refs/heads/release/v1 # protected release branch: prod's branch check refuses a tag (ADR-047)
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  # Independent chains: a failure in one environment does not stop the other's.
+  - ${{ if in(parameters.environment, 'both', 'dev') }}:
+      - template: pipelines/templates/stages/env-gate.yml@platform
+        parameters:
+          stageName: agent_gate_dev
+          environment: dev
+          repository: agent-staff-assistant
+          identity: AGENT_STA
+          role: apply
+          force: ${{ parameters.force }}
+          platformAlias: platform
+
+      - template: stages/deploy.yml
+        parameters:
+          environment: dev
+          mode: down
+          gateStage: agent_gate_dev
+
+  - ${{ if in(parameters.environment, 'both', 'prod') }}:
+      - template: pipelines/templates/stages/env-gate.yml@platform
+        parameters:
+          stageName: agent_gate_prod
+          environment: prod
+          repository: agent-staff-assistant
+          identity: AGENT_STA
+          role: apply
+          force: ${{ parameters.force }}
+          platformAlias: platform
+
+      - template: stages/deploy.yml
+        parameters:
+          environment: prod
+          mode: down
+          gateStage: agent_gate_prod

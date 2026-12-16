@@ -1,0 +1,51 @@
+{
+  "name": "${INDEX_NAME}",
+  "description": "Staff knowledge assistant: synthetic SharePoint Online intranet content with document-level permissions (ska ADR-0003, ADR-0109). Preview API: query-time trimming needs the user's token in x-ms-query-source-authorization.",
+  "permissionFilterOption": "enabled",
+  "fields": [
+    { "name": "chunk_id", "type": "Edm.String", "key": true, "searchable": true, "filterable": true, "retrievable": true, "sortable": true, "facetable": false, "analyzer": "keyword" },
+    { "name": "parent_id", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": false },
+    { "name": "title", "type": "Edm.String", "searchable": true, "filterable": false, "retrievable": true, "sortable": false, "facetable": false, "analyzer": "en.microsoft" },
+    { "name": "content", "type": "Edm.String", "searchable": true, "filterable": false, "retrievable": true, "sortable": false, "facetable": false, "analyzer": "en.microsoft" },
+    { "name": "content_vector", "type": "Collection(Edm.Single)", "searchable": true, "retrievable": false, "stored": false, "dimensions": "${EMBEDDING_DIMENSIONS}", "vectorSearchProfile": "ska-hnsw-profile" },
+    { "name": "url", "type": "Edm.String", "searchable": false, "filterable": false, "retrievable": true, "sortable": false, "facetable": false },
+    { "name": "site", "type": "Edm.String", "searchable": false, "filterable": true, "retrievable": true, "sortable": false, "facetable": true },
+    { "name": "last_modified", "type": "Edm.DateTimeOffset", "searchable": false, "filterable": true, "retrievable": true, "sortable": true, "facetable": false },
+    { "name": "UserIds", "type": "Collection(Edm.String)", "permissionFilter": "userIds", "searchable": false, "filterable": true, "retrievable": false, "sortable": false, "facetable": false },
+    { "name": "GroupIds", "type": "Collection(Edm.String)", "permissionFilter": "groupIds", "searchable": false, "filterable": true, "retrievable": false, "sortable": false, "facetable": false }
+  ],
+  "vectorSearch": {
+    "algorithms": [
+      { "name": "ska-hnsw", "kind": "hnsw", "hnswParameters": { "metric": "cosine", "m": 4, "efConstruction": 400, "efSearch": 500 } }
+    ],
+    "profiles": [
+      { "name": "ska-hnsw-profile", "algorithm": "ska-hnsw", "vectorizer": "ska-gateway-vectorizer" }
+    ],
+    "vectorizers": [
+      {
+        "name": "ska-gateway-vectorizer",
+        "kind": "azureOpenAI",
+        "azureOpenAIParameters": {
+          "resourceUri": "${AI_GATEWAY_ENDPOINT}",
+          "deploymentId": "${EMBEDDING_DEPLOYMENT}",
+          "modelName": "${EMBEDDING_MODEL}",
+          "apiKey": "${EMBEDDINGS_API_KEY}",
+          "authIdentity": null
+        }
+      }
+    ]
+  },
+  "semantic": {
+    "defaultConfiguration": "ska-semantic",
+    "configurations": [
+      {
+        "name": "ska-semantic",
+        "prioritizedFields": {
+          "titleField": { "fieldName": "title" },
+          "prioritizedContentFields": [ { "fieldName": "content" } ],
+          "prioritizedKeywordsFields": [ { "fieldName": "site" } ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,52 @@
+# Build job (portal ADR-0115): builds the two deployables once per run, without Azure access, and publishes
+# them as pipeline artifacts that every later deployment uses unchanged.
+#   spa            the SPA (app/frontend/dist), without config.json values (written at deploy time)
+#   backend-image  the backend image, `docker save`d, tagged portal-api:<commit>; Trivy-scanned
+jobs:
+  - job: build
+    displayName: Build SPA and backend image
+    timeoutInMinutes: 30
+    variables:
+      REPO: $(Pipeline.Workspace)/s/zava-agent-portal
+      IMAGE: portal-api:$(Build.SourceVersion)
+    steps:
+      - checkout: self
+        path: s/zava-agent-portal
+      - checkout: zava-platform
+        path: s/zava-platform
+
+      - task: UseNode@1
+        displayName: Node.js 24
+        inputs:
+          version: "24.x"
+
+      - bash: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run build
+        displayName: SPA build
+        workingDirectory: $(REPO)/app/frontend
+
+      - publish: $(REPO)/app/frontend/dist
+        artifact: spa
+        displayName: Publish SPA
+
+      - bash: |
+          set -euo pipefail
+          docker build --pull --tag "$(IMAGE)" --label "org.opencontainers.image.revision=$(Build.SourceVersion)" .
+          mkdir -p "$(Agent.TempDirectory)/backend-image"
+          docker save "$(IMAGE)" | gzip > "$(Agent.TempDirectory)/backend-image/portal-api.tar.gz"
+        displayName: Backend image build
+        workingDirectory: $(REPO)/app/backend
+
+      - template: pipelines/templates/steps/install-tools.yml@zava-platform
+        parameters:
+          tools: [trivy]
+          platformRoot: $(Pipeline.Workspace)/s/zava-platform
+
+      - bash: trivy image --input "$(Agent.TempDirectory)/backend-image/portal-api.tar.gz" --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+        displayName: Trivy (fixable critical vulnerabilities fail the build)
+
+      - publish: $(Agent.TempDirectory)/backend-image
+        artifact: backend-image
+        displayName: Publish backend image

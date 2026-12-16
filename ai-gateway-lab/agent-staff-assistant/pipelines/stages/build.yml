@@ -1,0 +1,129 @@
+# The workload's container agents, built once (ADR-012, ADR-044, aiplz-platform ADR-052): stage agent_build, one
+# image per agent from its folder agents/<name>/ (its Dockerfile, the build context).
+#   push false (CI): per agent unit tests (ruff, pytest, no network) and a docker build that is not pushed
+#   push true (CD):  per agent docker build and push :<BuildId> with the dev apply identity (AcrPush on the workload's
+#                    registry), then the step `image` resolves every digest and sets the outputs every later stage
+#                    reads: images (JSON agent -> image by digest), ref_<name>_<code> per agent, runtimeEnabled
+# Every agent is built in every run: a pull-request build has a shallow checkout, so "only the agents whose folder
+# changed" would need the target branch's history to be reliable; building all costs a few minutes per agent.
+# Templates come from aiplz-platform (@platform): the consuming pipeline declares that repository resource.
+parameters:
+  # The workload's container agents, <name>:<code> (infra/agents.tf); tests/test_workload.py keeps this list, the one
+  # in stages/deploy.yml, infra/agents.tf and the agents/<name>/ folders in step.
+  - name: agents
+    type: object
+    default:
+      - "staff-assistant:asst"
+  - name: push
+    type: boolean
+    default: false
+  - name: unitTests
+    type: boolean
+    default: true
+  - name: dependsOn
+    type: object
+    default: []
+
+stages:
+  - stage: agent_build
+    ${{ if eq(parameters.push, true) }}:
+      displayName: Build and push the images
+    ${{ else }}:
+      displayName: Unit tests and container builds (not pushed)
+    dependsOn: ${{ parameters.dependsOn }}
+    jobs:
+      - ${{ if eq(parameters.unitTests, true) }}:
+          # The agents of agents/, infra/agents.tf and both agent lists agree (standard library only).
+          - job: workload
+            displayName: Workload layout and agent lists
+            timeoutInMinutes: 5
+            steps:
+              - checkout: self
+                path: s/agent-staff-assistant
+                fetchDepth: 1
+              - bash: python3 -B tests/test_workload.py
+                displayName: tests/test_workload.py
+                workingDirectory: $(Pipeline.Workspace)/s/agent-staff-assistant
+
+          - ${{ each agent in parameters.agents }}:
+              - job: unit_${{ replace(replace(agent, '-', '_'), ':', '_') }}
+                displayName: Unit tests · ruff (${{ agent }}, Python 3.12)
+                timeoutInMinutes: 20
+                steps:
+                  - checkout: self
+                    path: s/agent-staff-assistant
+                    fetchDepth: 1
+                  - task: UsePythonVersion@0
+                    displayName: Python 3.12 (the images' version)
+                    inputs:
+                      versionSpec: "3.12"
+                  - bash: |
+                      set -euo pipefail
+                      agent='${{ agent }}'
+                      cd "agents/${agent%%:*}"
+                      python -m venv "$(Agent.TempDirectory)/venv"
+                      venv="$(Agent.TempDirectory)/venv/bin"
+                      # Hash-locked: the agent's runtime lock plus its test-only lock.
+                      "$venv/pip" install --quiet --disable-pip-version-check --require-hashes -r requirements.txt -r requirements-dev.txt
+                      "$venv/python" -m ruff check --config pyproject.toml .
+                      "$venv/python" -m ruff format --check --config pyproject.toml .
+                      "$venv/python" -m pytest -c pyproject.toml --rootdir .
+                    displayName: ruff · pytest (fakes only, no network)
+                    workingDirectory: $(Pipeline.Workspace)/s/agent-staff-assistant
+
+      - job: image
+        timeoutInMinutes: 30
+        ${{ if eq(parameters.push, true) }}:
+          displayName: docker build · push :$(Build.BuildId) · digests
+          variables:
+            - group: vg-aiplz-common
+            - group: vg-aiplz-dev
+        ${{ else }}:
+          displayName: Container builds (not pushed)
+        steps:
+          - ${{ if eq(parameters.push, true) }}:
+              - template: pipelines/templates/steps/checkout.yml@platform
+                parameters:
+                  platformAlias: platform
+                  repository: agent-staff-assistant
+                  repositoryAlias: self
+              # The dev apply identity holds AcrPush on the workload's registry (bootstrap): one repository per agent.
+              - ${{ each agent in parameters.agents }}:
+                  - template: pipelines/templates/steps/azure-cli.yml@platform
+                    parameters:
+                      name: build_${{ replace(replace(agent, '-', '_'), ':', '_') }}
+                      displayName: Build and push ${{ agent }}
+                      serviceConnection: sc-agent-staff-assistant-dev-apply
+                      identity: AGENT_STA_APPLY
+                      workingDirectory: $(Pipeline.Workspace)/s/agent-staff-assistant
+                      script: |
+                        agent='${{ agent }}'
+                        name="${agent%%:*}"
+                        server="$(python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/image_tags.py" login-server --suffix "$(NAME_SUFFIX)")"
+                        az acr login --name "${server%%.*}" --output none
+                        docker build --file "agents/$name/Dockerfile" \
+                          --label "org.opencontainers.image.revision=$(Build.SourceVersion)" \
+                          --tag "$server/$name:$(Build.BuildId)" "agents/$name"
+                        docker push "$server/$name:$(Build.BuildId)"
+              # The digests of what was just pushed: the outputs images, ref_<name>_<code> and runtimeEnabled.
+              - template: pipelines/templates/steps/azure-cli.yml@platform
+                parameters:
+                  name: image
+                  displayName: Resolve the digests
+                  serviceConnection: sc-agent-staff-assistant-dev-apply
+                  identity: AGENT_STA_APPLY
+                  script: >-
+                    python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/image_tags.py" digest
+                    --suffix "$(NAME_SUFFIX)" --tag "$(Build.BuildId)" --agents ${{ join(' ', parameters.agents) }}
+          - ${{ else }}:
+              - checkout: self
+                path: s/agent-staff-assistant
+                fetchDepth: 1
+              - ${{ each agent in parameters.agents }}:
+                  - bash: |
+                      set -euo pipefail
+                      agent='${{ agent }}'
+                      name="${agent%%:*}"
+                      docker build --file "agents/$name/Dockerfile" --tag "$name:ci-$(Build.BuildId)" "agents/$name"
+                    displayName: docker build ${{ agent }} (its folder as the context)
+                    workingDirectory: $(Pipeline.Workspace)/s/agent-staff-assistant

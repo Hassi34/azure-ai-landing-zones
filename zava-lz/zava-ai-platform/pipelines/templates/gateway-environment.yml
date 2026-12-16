@@ -1,0 +1,171 @@
+# Every stage of one gateway environment (ai-platform ADR-0180).
+#   apply:   validate → network → platform → gateway-config → llm-backend-onboarding → access contracts
+#   destroy: access contracts → llm-backend-onboarding → gateway-config → platform → network
+# app-hosting (App Service Environment v3) belongs to the production profile and has no var file in the
+# config repository (ai-platform ADR-0030), so it isn't run. A stage's plan waits for the previous stage's
+# apply, and still runs when that apply was skipped for having no changes (platform ADR-0121).
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: applyBranch
+    type: string
+  - name: action
+    type: string
+    values: [apply, destroy]
+  - name: allowProtectedDeletes
+    type: boolean
+  - name: sourceRepository
+    type: string
+    default: self
+  - name: configRepository
+    type: string
+
+stages:
+  - ${{ if eq(parameters.action, 'apply') }}:
+      - stage: validate
+        displayName: Validate (aigw-${{ parameters.environment }})
+        dependsOn: []
+        jobs:
+          - template: validate.yml
+            parameters:
+              sourceRepository: ${{ parameters.sourceRepository }}
+              configRepository: ${{ parameters.configRepository }}
+              configEnvironments:
+                - ${{ parameters.environment }}
+              agentLandingZone: false
+
+      - template: gateway-stack.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          stack: network
+          stage: network
+          applyBranch: ${{ parameters.applyBranch }}
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+          sourceRepository: ${{ parameters.sourceRepository }}
+          configRepository: ${{ parameters.configRepository }}
+          dependsOn:
+            - validate
+
+      - template: gateway-stack.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          stack: platform
+          stage: platform
+          applyBranch: ${{ parameters.applyBranch }}
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+          sourceRepository: ${{ parameters.sourceRepository }}
+          configRepository: ${{ parameters.configRepository }}
+          dependsOn:
+            - plan_aigw_${{ parameters.environment }}_network
+            - apply_aigw_${{ parameters.environment }}_network
+
+      - template: gateway-stack.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          stack: gateway-config
+          stage: gateway_config
+          applyBranch: ${{ parameters.applyBranch }}
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+          sourceRepository: ${{ parameters.sourceRepository }}
+          configRepository: ${{ parameters.configRepository }}
+          dependsOn:
+            - plan_aigw_${{ parameters.environment }}_platform
+            - apply_aigw_${{ parameters.environment }}_platform
+
+      - template: gateway-stack.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          stack: llm-backend-onboarding
+          stage: llm_backend_onboarding
+          applyBranch: ${{ parameters.applyBranch }}
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+          sourceRepository: ${{ parameters.sourceRepository }}
+          configRepository: ${{ parameters.configRepository }}
+          dependsOn:
+            - plan_aigw_${{ parameters.environment }}_gateway_config
+            - apply_aigw_${{ parameters.environment }}_gateway_config
+
+      - template: access-contracts.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          applyBranch: ${{ parameters.applyBranch }}
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+          sourceRepository: ${{ parameters.sourceRepository }}
+          configRepository: ${{ parameters.configRepository }}
+          dependsOn:
+            - plan_aigw_${{ parameters.environment }}_llm_backend_onboarding
+            - apply_aigw_${{ parameters.environment }}_llm_backend_onboarding
+
+  - ${{ else }}:
+      # Destroy (platform ADR-0122): no validate stage, so a teardown never waits on, or is blocked by,
+      # repository checks; every plan still runs the protected-delete guard.
+      - template: access-contracts.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          applyBranch: ${{ parameters.applyBranch }}
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+          sourceRepository: ${{ parameters.sourceRepository }}
+          configRepository: ${{ parameters.configRepository }}
+
+      - template: gateway-stack.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          stack: llm-backend-onboarding
+          stage: llm_backend_onboarding
+          applyBranch: ${{ parameters.applyBranch }}
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+          sourceRepository: ${{ parameters.sourceRepository }}
+          configRepository: ${{ parameters.configRepository }}
+          dependsOn:
+            - plan_aigw_${{ parameters.environment }}_access_contracts
+            - apply_aigw_${{ parameters.environment }}_access_contracts
+
+      - template: gateway-stack.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          stack: gateway-config
+          stage: gateway_config
+          applyBranch: ${{ parameters.applyBranch }}
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+          sourceRepository: ${{ parameters.sourceRepository }}
+          configRepository: ${{ parameters.configRepository }}
+          dependsOn:
+            - plan_aigw_${{ parameters.environment }}_llm_backend_onboarding
+            - apply_aigw_${{ parameters.environment }}_llm_backend_onboarding
+
+      - template: gateway-stack.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          stack: platform
+          stage: platform
+          applyBranch: ${{ parameters.applyBranch }}
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+          sourceRepository: ${{ parameters.sourceRepository }}
+          configRepository: ${{ parameters.configRepository }}
+          dependsOn:
+            - plan_aigw_${{ parameters.environment }}_gateway_config
+            - apply_aigw_${{ parameters.environment }}_gateway_config
+
+      - template: gateway-stack.yml
+        parameters:
+          environment: ${{ parameters.environment }}
+          stack: network
+          stage: network
+          applyBranch: ${{ parameters.applyBranch }}
+          action: ${{ parameters.action }}
+          allowProtectedDeletes: ${{ parameters.allowProtectedDeletes }}
+          sourceRepository: ${{ parameters.sourceRepository }}
+          configRepository: ${{ parameters.configRepository }}
+          dependsOn:
+            - plan_aigw_${{ parameters.environment }}_platform
+            - apply_aigw_${{ parameters.environment }}_platform

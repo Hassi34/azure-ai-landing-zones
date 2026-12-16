@@ -1,0 +1,9 @@
+# The build context is this agent's folder (agents/staff-assistant). Allow-list: send only what the image needs, so
+# unit tests, local caches and editor files never reach the build.
+*
+!requirements.txt
+!staff_assistant/
+!data/
+!smoke/
+**/__pycache__
+**/*.py[cod]

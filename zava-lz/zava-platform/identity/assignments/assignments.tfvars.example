@@ -1,0 +1,28 @@
+# Copy to assignments.auto.tfvars (gitignored) and fill in.
+
+tenant_id = "<tenant-id>"
+
+# Agents and other workload identities that call the AI gateway (added as they are built):
+# gateway_role_assignments = {
+#   ska-prod-agent = { environment = "prod", role = "Model.Invoke", principal_object_id = "<agent-identity-object-id>" }
+#   # Staff knowledge assistant: the Foundry project's identity and the AI Search identity (terraform output
+#   # principals_for_gateway_app_roles of zava-staff-knowledge-assistant/infra). AI Search's custom Web API
+#   # skill and vectorizer send the ska-search-embeddings key AND a token for app-aigw-<env>, which must carry
+#   # Model.Invoke (ska ADR-0121, ai-platform ADR-0188).
+#   ska-dev-project  = { environment = "dev", role = "Model.Invoke", principal_object_id = "<foundry_projects.assistant, dev>" }
+#   ska-prod-project = { environment = "prod", role = "Model.Invoke", principal_object_id = "<foundry_projects.assistant, prod>" }
+#   ska-dev-search   = { environment = "dev", role = "Model.Invoke", principal_object_id = "<search, dev>" }
+#   ska-prod-search  = { environment = "prod", role = "Model.Invoke", principal_object_id = "<search, prod>" }
+# }
+
+# The AI gateway's pipeline identities read app-aigw-<env> by name (after vending created them):
+# graph_application_readers = [
+#   "id-aigw-plan-dev-eus2-001", "id-aigw-apply-dev-eus2-001",
+#   "id-aigw-plan-prod-eus2-001", "id-aigw-apply-prod-eus2-001",
+#   # the agent portal's pipeline identities read app-portal-<env> and app-aigw-<env> by name (portal ADR-0111)
+#   "id-portal-plan-dev-eus2-001", "id-portal-apply-dev-eus2-001",
+#   "id-portal-plan-prod-eus2-001", "id-portal-apply-prod-eus2-001",
+# ]
+
+# Admin consent for the portal SPA (default true):
+# portal_admin_consent = true

@@ -1,0 +1,159 @@
+# Plan + apply stages for one Terraform root in one layer environment (platform ADR-0116, ADR-0121).
+#   A layer can have several roots (platform/: governance, management, connectivity); `stack` names the
+#   root and keeps stage and artifact names unique. Roots share the layer's variable group, identities
+#   and Azure DevOps environment; each has its own state key.
+#   Plan:  plan identity, -lock=false, saved plan, protected-delete guard, run summary, plan artifact.
+#   Apply: deployment job on the Azure DevOps environment (approvals on prod), apply identity, applies the
+#          saved plan; only on the apply branch and only when the plan has changes.
+#   A repository that needs others next to it passes `checkoutSteps` + `sourceRoot` (platform ADR-0130).
+parameters:
+  - name: layer
+    type: string
+  - name: environment
+    type: string
+  - name: stack # root name, unique within the layer environment; letters, digits and _ only (stage names)
+    type: string
+  - name: workingDirectory # relative to sourceRoot
+    type: string
+  - name: varFiles # relative to workingDirectory (or absolute), applied in order
+    type: object
+  - name: stateKey
+    type: string
+    default: terraform.tfstate
+  - name: action # destroy plans with -destroy; the apply stage then applies that saved destroy plan
+    type: string
+    default: apply
+    values: [apply, destroy]
+  - name: applyBranch
+    type: string
+    default: refs/heads/main
+  - name: allowProtectedDeletes
+    type: boolean
+    default: false
+  - name: platformRoot
+    type: string
+    default: $(Build.SourcesDirectory)
+  - name: dependsOn # stage names; a skipped dependency (apply with no changes) doesn't block the plan
+    type: object
+    default: []
+  - name: checkoutSteps # checkouts for the plan and apply jobs; empty: checkout self
+    type: stepList
+    default: []
+  - name: sourceRoot # folder workingDirectory is relative to (with several checkouts: their path)
+    type: string
+    default: $(Build.SourcesDirectory)
+  - name: env # extra environment variables for terraform plan and apply, e.g. TF_VAR_subscription_id
+    type: object
+    default: {}
+  - name: terraformVersionFile # .terraform-version of the repository being deployed; empty: zava-platform's
+    type: string
+    default: ""
+
+stages:
+  - stage: plan_${{ parameters.layer }}_${{ parameters.environment }}_${{ parameters.stack }}
+    displayName: Plan ${{ parameters.action }} ${{ parameters.stack }} (${{ parameters.layer }}-${{ parameters.environment }})
+    ${{ if ne(length(parameters.dependsOn), 0) }}:
+      dependsOn: ${{ parameters.dependsOn }}
+      condition: and(not(failed()), not(canceled()))
+    variables:
+      - group: vg-${{ parameters.layer }}-${{ parameters.environment }}
+      - name: TF_DATA_DIR
+        value: $(Agent.TempDirectory)/tfdata
+    jobs:
+      - job: plan
+        displayName: terraform plan
+        steps:
+          - ${{ if eq(length(parameters.checkoutSteps), 0) }}:
+              - checkout: self
+          - ${{ each step in parameters.checkoutSteps }}:
+              - ${{ step }}
+
+          - template: ../steps/install-tools.yml
+            parameters:
+              tools: [terraform]
+              platformRoot: ${{ parameters.platformRoot }}
+              terraformVersionFile: ${{ parameters.terraformVersionFile }}
+
+          - template: ../steps/terraform-init.yml
+            parameters:
+              workingDirectory: ${{ parameters.sourceRoot }}/${{ parameters.workingDirectory }}
+              role: plan
+              stateKey: ${{ parameters.stateKey }}
+
+          - template: ../steps/terraform.yml
+            parameters:
+              displayName: terraform plan
+              name: terraform
+              workingDirectory: ${{ parameters.sourceRoot }}/${{ parameters.workingDirectory }}
+              role: plan
+              env: ${{ parameters.env }}
+              script: |
+                set +e
+                terraform plan -lock=false -detailed-exitcode ${{ replace(replace(parameters.action, 'destroy', '-destroy'), 'apply', '') }} -out=tfplan -var-file="${{ join('" -var-file="', parameters.varFiles) }}"
+                code=$?
+                set -e
+                if [ "$code" -eq 1 ]; then exit 1; fi
+                changes=false; [ "$code" -eq 2 ] && changes=true
+                echo "##vso[task.setvariable variable=HAS_CHANGES;isOutput=true]$changes"
+                terraform show -json tfplan > tfplan.json
+
+          - bash: python3 "${{ parameters.platformRoot }}/pipelines/scripts/delete_guard.py" tfplan.json
+            displayName: Protected-delete guard
+            workingDirectory: ${{ parameters.sourceRoot }}/${{ parameters.workingDirectory }}
+            env:
+              ALLOW_PROTECTED_DELETES: ${{ parameters.allowProtectedDeletes }}
+
+          - bash: |
+              set -euo pipefail
+              python3 "${{ parameters.platformRoot }}/pipelines/scripts/plan_summary.py" tfplan.json "$(Agent.TempDirectory)/plan-summary.md" "${{ parameters.stack }} (${{ parameters.layer }}-${{ parameters.environment }})"
+              echo "##vso[task.uploadsummary]$(Agent.TempDirectory)/plan-summary.md"
+            displayName: Plan summary
+            workingDirectory: ${{ parameters.sourceRoot }}/${{ parameters.workingDirectory }}
+
+          - publish: ${{ parameters.sourceRoot }}/${{ parameters.workingDirectory }}/tfplan
+            artifact: plan-${{ parameters.layer }}-${{ parameters.environment }}-${{ parameters.stack }}
+            displayName: Publish plan
+
+  - stage: apply_${{ parameters.layer }}_${{ parameters.environment }}_${{ parameters.stack }}
+    displayName: ${{ parameters.action }} ${{ parameters.stack }} (${{ parameters.layer }}-${{ parameters.environment }})
+    dependsOn: plan_${{ parameters.layer }}_${{ parameters.environment }}_${{ parameters.stack }}
+    condition: >-
+      and(succeeded(),
+          eq(variables['Build.SourceBranch'], '${{ parameters.applyBranch }}'),
+          eq(dependencies.plan_${{ parameters.layer }}_${{ parameters.environment }}_${{ parameters.stack }}.outputs['plan.terraform.HAS_CHANGES'], 'true'))
+    variables:
+      - group: vg-${{ parameters.layer }}-${{ parameters.environment }}
+      - name: TF_DATA_DIR
+        value: $(Agent.TempDirectory)/tfdata
+    jobs:
+      - deployment: apply
+        displayName: terraform apply
+        environment: ${{ parameters.layer }}-${{ parameters.environment }}
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - ${{ if eq(length(parameters.checkoutSteps), 0) }}:
+                    - checkout: self
+                - ${{ each step in parameters.checkoutSteps }}:
+                    - ${{ step }}
+
+                - template: ../steps/install-tools.yml
+                  parameters:
+                    tools: [terraform]
+                    platformRoot: ${{ parameters.platformRoot }}
+                    terraformVersionFile: ${{ parameters.terraformVersionFile }}
+
+                - template: ../steps/terraform-init.yml
+                  parameters:
+                    workingDirectory: ${{ parameters.sourceRoot }}/${{ parameters.workingDirectory }}
+                    role: apply
+                    stateKey: ${{ parameters.stateKey }}
+
+                - template: ../steps/terraform.yml
+                  parameters:
+                    displayName: terraform apply (saved plan)
+                    workingDirectory: ${{ parameters.sourceRoot }}/${{ parameters.workingDirectory }}
+                    role: apply
+                    env: ${{ parameters.env }}
+                    script: terraform apply -input=false "$(Pipeline.Workspace)/plan-${{ parameters.layer }}-${{ parameters.environment }}-${{ parameters.stack }}/tfplan"

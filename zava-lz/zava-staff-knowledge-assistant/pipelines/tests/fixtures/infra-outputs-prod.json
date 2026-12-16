@@ -1,0 +1,33 @@
+{
+  "_comment": {
+    "sensitive": false,
+    "type": "string",
+    "value": "Fixture in the shape of `terraform output -json` of infra/ (fake names and IDs) for dry runs and tests."
+  },
+  "release_settings": {
+    "sensitive": false,
+    "type": [
+      "object",
+      {}
+    ],
+    "value": {
+      "environment": "prod",
+      "foundry_project_name": "proj-ska-assistant-prod-eus2-001",
+      "foundry_project_endpoint": "https://aif-ska-prod-eus2-5e6f.services.ai.azure.com/api/projects/proj-ska-assistant-prod-eus2-001",
+      "model_prefix": "ai-gateway/",
+      "search_name": "srch-ska-prod-eus2-5e6f",
+      "search_endpoint": "https://srch-ska-prod-eus2-5e6f.search.windows.net",
+      "search_connection_name": "srch-ska-prod-eus2-5e6f",
+      "documents_storage_name": "stskadocsprodeus25e6f",
+      "documents_blob_endpoint": "https://stskadocsprodeus25e6f.blob.core.windows.net/",
+      "documents_storage_id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ska-prod-eus2-001/providers/Microsoft.Storage/storageAccounts/stskadocsprodeus25e6f",
+      "documents_containers": [
+        "policies",
+        "sops",
+        "formulary"
+      ],
+      "ai_gateway_endpoint": "https://apim-aigw-prod-eus2-7a8b.azure-api.net",
+      "ai_gateway_audience": "api://66666666-7777-8888-9999-000000000000"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+<fragment>
+    <!--
+        Zava (ai-platform ADR-0012, ADR-0031, ADR-0103): Azure AI Content Safety on every LLM
+        request (after PII anonymisation, so the service sees no PHI): harmful-content categories,
+        prompt shields and, optionally, the completions. 403 when a check fails.
+    -->
+    <llm-content-safety backend-id="content-safety-backend" shield-prompt="${shield_prompt}" enforce-on-completions="${enforce_on_completions}">
+        <categories output-type="${output_type}">
+%{ for c in categories ~}
+            <category name="${c}" threshold="${threshold}" />
+%{ endfor ~}
+        </categories>
+    </llm-content-safety>
+</fragment>

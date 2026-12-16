@@ -1,0 +1,25 @@
+# Repository-wide ignores (the gateway/ and agent-landing-zone/ folders add their own).
+# Terraform working data, state and plans never go into the repository.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+*_override.tf
+*_override.tf.json
+
+# Local values and backend settings (examples are committed as *.example).
+*.auto.tfvars
+*.auto.tfvars.json
+*.backend.hcl
+.backend/
+
+# Python and editors
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,23 @@
+# AI gateway spokes (owner: AI-Platform-Ops). Starting set: APIM control-plane dependencies and Entra;
+# the gateway team extends it by PR (ai-platform ADR-0004).
+name: rcg-aigw
+priority: 300
+application_rule_collections:
+  - name: arc-aigw
+    priority: 100
+    action: Allow
+    rules:
+      - name: entra-id
+        source_addresses: ["@nonprod", "@prod"]
+        destination_fqdns: ["login.microsoftonline.com", "graph.microsoft.com"]
+        protocols: [{ type: Https, port: 443 }]
+network_rule_collections:
+  - name: nrc-aigw
+    priority: 200
+    action: Allow
+    rules:
+      - name: apim-dependencies
+        source_addresses: ["@nonprod", "@prod"]
+        destination_addresses: ["AzureMonitor", "AzureKeyVault", "Storage", "Sql", "AzureActiveDirectory", "ApiManagement"]
+        destination_ports: ["443", "1433"]
+        protocols: [TCP]

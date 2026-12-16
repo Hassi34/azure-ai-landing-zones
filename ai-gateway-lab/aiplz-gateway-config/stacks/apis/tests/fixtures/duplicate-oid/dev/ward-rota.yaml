@@ -1,0 +1,16 @@
+app: ward-rota
+env: dev
+owner_group: grp-agent-test-devs
+data_origin: synthetic
+callers:
+  - name: id-ward-rota
+    object_id: 11111111-1111-4111-8111-111111111111
+landing_zone: wrd
+models: [gpt-5-mini]
+limits:
+  tokens_per_minute: 5000
+  tokens_per_month: 500000
+content_safety:
+  prompt_shields: true
+data_protection:
+  data_classification: confidential

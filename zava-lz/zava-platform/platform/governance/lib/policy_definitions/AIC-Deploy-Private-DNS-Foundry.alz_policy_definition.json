@@ -1,0 +1,222 @@
+{
+  "name": "AIC-Deploy-Private-DNS-Foundry",
+  "type": "Microsoft.Authorization/policyDefinitions",
+  "properties": {
+    "policyType": "Custom",
+    "mode": "All",
+    "displayName": "Configure the three Foundry private DNS zones for Cognitive Services private endpoints",
+    "description": "Writes one zone group with the cognitiveservices, openai and services.ai zones for private endpoints to Microsoft.CognitiveServices/accounts (group ID account). Replaces the single-zone ALZ rule (platform ADR-0073).",
+    "metadata": {
+      "category": "Networking",
+      "source": "zava-platform/platform/governance",
+      "version": "1.0.0"
+    },
+    "parameters": {
+      "cognitiveServicesPrivateDnsZoneId": {
+        "type": "String",
+        "metadata": {
+          "assignPermissions": true,
+          "displayName": "privatelink.cognitiveservices.azure.com zone ID",
+          "strongType": "Microsoft.Network/privateDnsZones"
+        }
+      },
+      "openAiPrivateDnsZoneId": {
+        "type": "String",
+        "metadata": {
+          "assignPermissions": true,
+          "displayName": "privatelink.openai.azure.com zone ID",
+          "strongType": "Microsoft.Network/privateDnsZones"
+        }
+      },
+      "aiServicesPrivateDnsZoneId": {
+        "type": "String",
+        "metadata": {
+          "assignPermissions": true,
+          "displayName": "privatelink.services.ai.azure.com zone ID",
+          "strongType": "Microsoft.Network/privateDnsZones"
+        }
+      },
+      "location": {
+        "type": "String",
+        "metadata": {
+          "displayName": "Private endpoint location",
+          "strongType": "location"
+        }
+      },
+      "evaluationDelay": {
+        "type": "String",
+        "defaultValue": "PT10M",
+        "metadata": {
+          "displayName": "Evaluation delay"
+        }
+      },
+      "effect": {
+        "type": "String",
+        "allowedValues": [
+          "DeployIfNotExists",
+          "Disabled"
+        ],
+        "defaultValue": "DeployIfNotExists",
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy."
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "allOf": [
+          {
+            "field": "location",
+            "equals": "[parameters('location')]"
+          },
+          {
+            "field": "type",
+            "equals": "Microsoft.Network/privateEndpoints"
+          },
+          {
+            "anyOf": [
+              {
+                "count": {
+                  "field": "Microsoft.Network/privateEndpoints/privateLinkServiceConnections[*]",
+                  "where": {
+                    "allOf": [
+                      {
+                        "field": "Microsoft.Network/privateEndpoints/privateLinkServiceConnections[*].privateLinkServiceId",
+                        "contains": "Microsoft.CognitiveServices/accounts"
+                      },
+                      {
+                        "field": "Microsoft.Network/privateEndpoints/privateLinkServiceConnections[*].groupIds[*]",
+                        "equals": "account"
+                      }
+                    ]
+                  }
+                },
+                "greaterOrEquals": 1
+              },
+              {
+                "count": {
+                  "field": "Microsoft.Network/privateEndpoints/manualPrivateLinkServiceConnections[*]",
+                  "where": {
+                    "allOf": [
+                      {
+                        "field": "Microsoft.Network/privateEndpoints/manualPrivateLinkServiceConnections[*].privateLinkServiceId",
+                        "contains": "Microsoft.CognitiveServices/accounts"
+                      },
+                      {
+                        "field": "Microsoft.Network/privateEndpoints/manualPrivateLinkServiceConnections[*].groupIds[*]",
+                        "equals": "account"
+                      }
+                    ]
+                  }
+                },
+                "greaterOrEquals": 1
+              }
+            ]
+          }
+        ]
+      },
+      "then": {
+        "effect": "[parameters('effect')]",
+        "details": {
+          "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+          "evaluationDelay": "[parameters('evaluationDelay')]",
+          "roleDefinitionIds": [
+            "/providers/Microsoft.Authorization/roleDefinitions/4d97b98b-1d4f-4787-a291-c67834d212e7"
+          ],
+          "existenceCondition": {
+            "allOf": [
+              {
+                "count": {
+                  "field": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups/privateDnsZoneConfigs[*]",
+                  "where": {
+                    "field": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups/privateDnsZoneConfigs[*].privateDnsZoneId",
+                    "in": [
+                      "[parameters('cognitiveServicesPrivateDnsZoneId')]",
+                      "[parameters('openAiPrivateDnsZoneId')]",
+                      "[parameters('aiServicesPrivateDnsZoneId')]"
+                    ]
+                  }
+                },
+                "equals": 3
+              }
+            ]
+          },
+          "deployment": {
+            "properties": {
+              "mode": "incremental",
+              "parameters": {
+                "privateEndpointName": {
+                  "value": "[field('name')]"
+                },
+                "location": {
+                  "value": "[field('location')]"
+                },
+                "cognitiveServicesPrivateDnsZoneId": {
+                  "value": "[parameters('cognitiveServicesPrivateDnsZoneId')]"
+                },
+                "openAiPrivateDnsZoneId": {
+                  "value": "[parameters('openAiPrivateDnsZoneId')]"
+                },
+                "aiServicesPrivateDnsZoneId": {
+                  "value": "[parameters('aiServicesPrivateDnsZoneId')]"
+                }
+              },
+              "template": {
+                "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                "contentVersion": "1.0.0.0",
+                "parameters": {
+                  "privateEndpointName": {
+                    "type": "string"
+                  },
+                  "location": {
+                    "type": "string"
+                  },
+                  "cognitiveServicesPrivateDnsZoneId": {
+                    "type": "string"
+                  },
+                  "openAiPrivateDnsZoneId": {
+                    "type": "string"
+                  },
+                  "aiServicesPrivateDnsZoneId": {
+                    "type": "string"
+                  }
+                },
+                "resources": [
+                  {
+                    "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+                    "apiVersion": "2023-11-01",
+                    "name": "[concat(parameters('privateEndpointName'), '/deployedByPolicy')]",
+                    "location": "[parameters('location')]",
+                    "properties": {
+                      "privateDnsZoneConfigs": [
+                        {
+                          "name": "privatelink-cognitiveservices-azure-com",
+                          "properties": {
+                            "privateDnsZoneId": "[parameters('cognitiveServicesPrivateDnsZoneId')]"
+                          }
+                        },
+                        {
+                          "name": "privatelink-openai-azure-com",
+                          "properties": {
+                            "privateDnsZoneId": "[parameters('openAiPrivateDnsZoneId')]"
+                          }
+                        },
+                        {
+                          "name": "privatelink-services-ai-azure-com",
+                          "properties": {
+                            "privateDnsZoneId": "[parameters('aiServicesPrivateDnsZoneId')]"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

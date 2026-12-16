@@ -1,0 +1,43 @@
+# Gate job (ADR-029): reads the environment's lab-state tag and exposes isUp. Read it from a later stage as
+#   dependencies.<gate stage>.outputs['gate.check.isUp']
+# A down environment produces a warning, so a skipped stage always says why.
+parameters:
+  - name: environment
+    type: string
+    values: [dev, prod]
+  - name: repository # whose connection reads the tag (every pipeline identity has Reader on the network RG)
+    type: string # aiplz-platform, aiplz-gateway-config or agent-<name> (checked in steps/checkout.yml)
+  - name: identity
+    type: string # PLATFORM, GWCFG or AGENT_<CODE> (checked in steps/azure-cli.yml)
+  - name: role # plan everywhere, apply in lab-down (it holds only apply connections)
+    type: string
+    default: plan
+    values: [plan, apply]
+  - name: force # treat a down environment as up (lab-down: tear down anyway)
+    type: boolean
+    default: false
+  - name: platformAlias
+    type: string
+    values: [self, platform]
+
+jobs:
+  - job: gate
+    displayName: Is ${{ parameters.environment }} up?
+    timeoutInMinutes: 10
+    variables:
+      - group: vg-aiplz-common
+      - group: vg-aiplz-${{ parameters.environment }}
+    steps:
+      - template: ../steps/checkout.yml
+        parameters:
+          platformAlias: ${{ parameters.platformAlias }}
+      - template: ../steps/azure-cli.yml
+        parameters:
+          name: check
+          displayName: Read lab-state of ${{ parameters.environment }}
+          serviceConnection: sc-${{ parameters.repository }}-${{ parameters.environment }}-${{ parameters.role }}
+          identity: ${{ parameters.identity }}_${{ upper(parameters.role) }}
+          script: >-
+            python3 "$(Pipeline.Workspace)/s/aiplz-platform/scripts/lab_state.py" gate
+            --environment ${{ parameters.environment }} --location "$(LOCATION)"
+            --force ${{ lower(parameters.force) }}

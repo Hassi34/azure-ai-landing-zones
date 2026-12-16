@@ -1,0 +1,16 @@
+# Test fixture: an app (the default kind) that names no landing zone (refused: it runs in one, ADR-052).
+app: staff-assistant
+env: dev
+owner_group: grp-agent-sta-devs
+data_origin: synthetic
+callers:
+  - name: id-agent-sta-asst-dev-eus2
+    object_id: 11111111-1111-4111-8111-111111111111
+models: [gpt-5-mini, text-embedding-3-small]
+limits:
+  tokens_per_minute: 5000
+  tokens_per_month: 500000
+content_safety:
+  prompt_shields: true
+data_protection:
+  data_classification: confidential

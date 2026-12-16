@@ -1,0 +1,45 @@
+# AI gateway — prod (platform ADR-0077; ai-platform design part A)
+# Schema: ../../../README.md#definition-files (platform ADR-0251). Values: platform ADR-0019, ADR-0078,
+# ADR-0120 (subscriptions and budgets), ADR-0021 (tags), ADR-0063 (criticality), ADR-0082 (/22 spokes).
+
+name: aigw-prod
+workload: aigw
+repository: zava-ai-platform # gateway stacks; zava-ai-gateway-config deploys with the same identities
+
+subscription:
+  # TODO(owner): the real subscription ID, once it is confirmed which subscription plays this role.
+  # Plans stop while a placeholder (00000000-0000-0000-0000-…) is set.
+  id: "00000000-0000-0000-0000-000000000003"
+  display_name: sub-aigw-prod
+  management_group_id: zava-ai-platform
+
+tags:
+  owner: AI-Platform-Ops
+  cost_center: ai-platform
+  application: ai-gateway
+  data_classification: PHI # prompts carry PHI until the gateway anonymises them (platform ADR-0004)
+  criticality: Tier1
+
+budget:
+  amount: 200
+
+resource_providers:
+  - Microsoft.ApiCenter
+  - Microsoft.ApiManagement
+  - Microsoft.CognitiveServices
+  - Microsoft.DocumentDB
+  - Microsoft.EventHub
+  - Microsoft.Logic
+  - Microsoft.Web
+
+# Rights outside this subscription (platform ADR-0123): the gateway's workspace and App Insights join the hub AMPLS.
+access:
+  hub_ampls: true
+
+environments:
+  prod:
+    spoke:
+      ip_pool: prod
+    role_assignments:
+      - group: AI-Platform-Ops
+        role: Reader # prod changes go through the pipeline

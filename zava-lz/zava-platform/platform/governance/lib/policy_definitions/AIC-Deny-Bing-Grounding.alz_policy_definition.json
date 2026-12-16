@@ -1,0 +1,39 @@
+{
+  "name": "AIC-Deny-Bing-Grounding",
+  "type": "Microsoft.Authorization/policyDefinitions",
+  "properties": {
+    "policyType": "Custom",
+    "mode": "All",
+    "displayName": "Deny Grounding with Bing Search resources",
+    "description": "Blocks Microsoft.Bing/accounts (Grounding with Bing Search, Bing Custom Search). Without the Bing resource no agent can ground on the web.",
+    "metadata": {
+      "category": "Cognitive Services",
+      "source": "zava-platform/platform/governance",
+      "version": "1.0.0"
+    },
+    "parameters": {
+      "effect": {
+        "type": "String",
+        "allowedValues": [
+          "Deny",
+          "Audit",
+          "Disabled"
+        ],
+        "defaultValue": "Deny",
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy."
+        }
+      }
+    },
+    "policyRule": {
+      "if": {
+        "field": "type",
+        "equals": "Microsoft.Bing/accounts"
+      },
+      "then": {
+        "effect": "[parameters('effect')]"
+      }
+    }
+  }
+}

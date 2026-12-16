@@ -1,0 +1,6 @@
+# Test-only dependencies (never in the image). Constrained by the runtime lock so tests run the image's versions.
+# Regenerate requirements-dev.txt with `make lock`.
+-c requirements.txt
+pytest==9.2.0
+pytest-asyncio==1.5.0
+ruff==0.17.6

@@ -1,0 +1,19 @@
+{
+  "name": "${INDEXER_NAME}",
+  "description": "Indexes the ${CONTAINER} container into ${INDEX_NAME}. Run by knowledge/deploy.py after each upload; no schedule (the corpus changes only through the pipeline).",
+  "dataSourceName": "${DATASOURCE_NAME}",
+  "targetIndexName": "${INDEX_NAME}",
+  "skillsetName": "${SKILLSET_NAME}",
+  "schedule": null,
+  "parameters": {
+    "maxFailedItems": 0,
+    "maxFailedItemsPerBatch": 0,
+    "configuration": {
+      "parsingMode": "text",
+      "dataToExtract": "contentAndMetadata",
+      "indexedFileNameExtensions": ".md",
+      "failOnUnsupportedContentType": false
+    }
+  },
+  "fieldMappings": []
+}

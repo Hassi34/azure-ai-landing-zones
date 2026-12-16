@@ -1,0 +1,267 @@
+{
+  "name": "AIC-Enforce-Healthcare-Tags",
+  "type": "Microsoft.Authorization/policySetDefinitions",
+  "properties": {
+    "policyType": "Custom",
+    "displayName": "Enforce the Zava healthcare tag set",
+    "description": "Owner, CostCenter, Environment, Application, DataClassification, Criticality, ComplianceScope and ManagedBy are required on subscriptions and resource groups and inherited by resources (platform ADR-0021).",
+    "metadata": {
+      "category": "Tags",
+      "source": "zava-platform/platform/governance",
+      "version": "1.0.0"
+    },
+    "parameters": {
+      "excludedResourceGroupNamePatterns": {
+        "type": "Array",
+        "defaultValue": [],
+        "metadata": {
+          "displayName": "Excluded resource group name patterns",
+          "description": "Resource groups created by Azure services or by DeployIfNotExists policies (no tags), e.g. NetworkWatcherRG, ME_*, MC_*."
+        }
+      },
+      "requireEffect": {
+        "type": "String",
+        "allowedValues": [
+          "Deny",
+          "Audit",
+          "Disabled"
+        ],
+        "defaultValue": "Deny",
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy."
+        }
+      },
+      "inheritEffect": {
+        "type": "String",
+        "allowedValues": [
+          "Modify",
+          "Disabled"
+        ],
+        "defaultValue": "Modify",
+        "metadata": {
+          "displayName": "Effect",
+          "description": "Enable or disable the execution of the policy."
+        }
+      }
+    },
+    "policyDefinitions": [
+      {
+        "policyDefinitionReferenceId": "Require-Owner",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Require-Tag-Sub-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "Owner"
+          },
+          "excludedResourceGroupNamePatterns": {
+            "value": "[parameters('excludedResourceGroupNamePatterns')]"
+          },
+          "effect": {
+            "value": "[parameters('requireEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Inherit-Owner",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Inherit-Tag-From-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "Owner"
+          },
+          "effect": {
+            "value": "[parameters('inheritEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Require-CostCenter",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Require-Tag-Sub-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "CostCenter"
+          },
+          "excludedResourceGroupNamePatterns": {
+            "value": "[parameters('excludedResourceGroupNamePatterns')]"
+          },
+          "effect": {
+            "value": "[parameters('requireEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Inherit-CostCenter",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Inherit-Tag-From-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "CostCenter"
+          },
+          "effect": {
+            "value": "[parameters('inheritEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Require-Environment",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Require-Tag-Sub-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "Environment"
+          },
+          "excludedResourceGroupNamePatterns": {
+            "value": "[parameters('excludedResourceGroupNamePatterns')]"
+          },
+          "effect": {
+            "value": "[parameters('requireEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Inherit-Environment",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Inherit-Tag-From-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "Environment"
+          },
+          "effect": {
+            "value": "[parameters('inheritEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Require-Application",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Require-Tag-Sub-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "Application"
+          },
+          "excludedResourceGroupNamePatterns": {
+            "value": "[parameters('excludedResourceGroupNamePatterns')]"
+          },
+          "effect": {
+            "value": "[parameters('requireEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Inherit-Application",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Inherit-Tag-From-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "Application"
+          },
+          "effect": {
+            "value": "[parameters('inheritEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Require-DataClassification",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Require-Tag-Sub-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "DataClassification"
+          },
+          "excludedResourceGroupNamePatterns": {
+            "value": "[parameters('excludedResourceGroupNamePatterns')]"
+          },
+          "effect": {
+            "value": "[parameters('requireEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Inherit-DataClassification",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Inherit-Tag-From-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "DataClassification"
+          },
+          "effect": {
+            "value": "[parameters('inheritEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Require-Criticality",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Require-Tag-Sub-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "Criticality"
+          },
+          "excludedResourceGroupNamePatterns": {
+            "value": "[parameters('excludedResourceGroupNamePatterns')]"
+          },
+          "effect": {
+            "value": "[parameters('requireEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Inherit-Criticality",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Inherit-Tag-From-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "Criticality"
+          },
+          "effect": {
+            "value": "[parameters('inheritEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Require-ComplianceScope",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Require-Tag-Sub-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "ComplianceScope"
+          },
+          "excludedResourceGroupNamePatterns": {
+            "value": "[parameters('excludedResourceGroupNamePatterns')]"
+          },
+          "effect": {
+            "value": "[parameters('requireEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Inherit-ComplianceScope",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Inherit-Tag-From-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "ComplianceScope"
+          },
+          "effect": {
+            "value": "[parameters('inheritEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Require-ManagedBy",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Require-Tag-Sub-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "ManagedBy"
+          },
+          "excludedResourceGroupNamePatterns": {
+            "value": "[parameters('excludedResourceGroupNamePatterns')]"
+          },
+          "effect": {
+            "value": "[parameters('requireEffect')]"
+          }
+        }
+      },
+      {
+        "policyDefinitionReferenceId": "Inherit-ManagedBy",
+        "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policyDefinitions/AIC-Inherit-Tag-From-Rg",
+        "parameters": {
+          "tagName": {
+            "value": "ManagedBy"
+          },
+          "effect": {
+            "value": "[parameters('inheritEffect')]"
+          }
+        }
+      }
+    ]
+  }
+}

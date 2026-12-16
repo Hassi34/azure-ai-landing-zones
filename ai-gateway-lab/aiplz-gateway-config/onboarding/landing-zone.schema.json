@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dev.azure.com/contoso-healthcare/ai-platform/_git/aiplz-gateway-config?path=/onboarding/landing-zone.schema.json",
+  "title": "AI gateway landing-zone attachment file",
+  "description": "onboarding/<env>/landing-zones/<landing_zone>.yaml: one agent workload's landing zone attached to the gateway of one environment (guide page 08, ADR-037, aiplz-platform ADR-052). One file per landing zone, however many agents it hosts: its state holds the hub <-> landing zone peerings and the VNet's link to privatelink.azure-api.net, once. The agents of the workload are onboarded with their own files (onboarding/<env>/<agent>.yaml, onboarding/schema.json), which name this landing zone. The same rules are enforced by scripts/check_onboarding.py (CI) and by stacks/landing-zone (Terraform). Cross-file rules (file name = landing_zone, folder = env, a VNet in one landing-zone file per environment, the VNet in the lab subscription and inside the environment's address block, no landing-zone file removed while an agent file names it) are checked by the script and the stack, not by this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["landing_zone", "env", "owner_group", "data_boundary", "network"],
+  "properties": {
+    "landing_zone": {
+      "description": "The workload code of the landing zone (aiplz-platform bootstrap agent_workloads key, modules/naming workload code), equal to the file name: names the peerings (peer-hub-to-agent-<landing_zone>, peer-agent-<landing_zone>-to-hub) and the DNS link (link-agent-<landing_zone>).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]{1,5}$"
+    },
+    "env": {
+      "description": "Environment, equal to the folder above landing-zones/.",
+      "enum": ["dev", "prod"]
+    },
+    "owner_group": {
+      "description": "Entra group that owns the workload: every agent file that names this landing zone must have the same owner_group (one owner per workload, ADR-052).",
+      "type": "string",
+      "pattern": "^grp-[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "data_boundary": {
+      "description": "Which side of the PHI boundary the workload is on (ADR-052): phi = its agents handle real patient data (data_classification highly_confidential); non-phi = public, general or confidential data only. An agent may join the landing zone only from the same side; PHI and non-PHI agents never share a landing zone.",
+      "enum": ["phi", "non-phi"]
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vnet_id"],
+      "properties": {
+        "vnet_id": {
+          "description": "ARM ID of the landing zone's VNet (output vnet_id of the workload's infra): peered with the hub and linked to privatelink.azure-api.net.",
+          "type": "string",
+          "pattern": "^/subscriptions/[0-9a-fA-F-]{36}/resourceGroups/[^/]+/providers/Microsoft\\.Network/virtualNetworks/[^/]+$"
+        }
+      }
+    }
+  }
+}

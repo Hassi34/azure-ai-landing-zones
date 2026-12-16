@@ -1,0 +1,24 @@
+<fragment>
+    <!--
+        aiplz-content-safety (policy 4, guide page 05): Prompt Shields and harm categories through the Content Safety API
+        of the Foundry account, called with APIM's managed identity (backend foundry-content-safety). It runs for chat completions
+        when the caller's fragment set content-safety to true (onboarding file content_safety.prompt_shields); a missing
+        variable counts as true, so the check fails closed. A blocked prompt answers 403 content_blocked (aiplz-errors)
+        and never reaches the model. Rendered from policies/fragments/aiplz-content-safety.xml.tftpl by stacks/apis.
+        APIM stores the operation's URL template with its query, "/deployments/{deployment-id}/chat/completions?api-version={api-version}",
+        so an equality on the path never matches: the match is StartsWith on the path (stacks/apis tests tie the path to the spec).
+    -->
+    <choose>
+        <when condition="@(context.Variables.GetValueOrDefault<bool>("content-safety", true) && context.Operation.UrlTemplate.StartsWith("/deployments/{deployment-id}/chat/completions", StringComparison.Ordinal))">
+            <set-variable name="aiplz-stage" value="content-safety" />
+            <llm-content-safety backend-id="foundry-content-safety" shield-prompt="true" enforce-on-completions="false">
+                <categories output-type="FourSeverityLevels">
+                    <category name="Hate" threshold="4" />
+                    <category name="SelfHarm" threshold="4" />
+                    <category name="Sexual" threshold="4" />
+                    <category name="Violence" threshold="4" />
+                </categories>
+            </llm-content-safety>
+        </when>
+    </choose>
+</fragment>
